@@ -11,6 +11,8 @@ import { press } from "@/data/press";
 import { phone, phoneHref, email, emailHref, foundingYear } from "@/data/firm";
 import { secondaryButtonClass } from "@/lib/buttonStyles";
 import { readProjects } from "@/lib/blob";
+import { probeImageSize } from "@/lib/imageSize";
+import type { Project } from "@/data/projects";
 
 export const dynamic = "force-dynamic";
 
@@ -49,11 +51,38 @@ const selectedIds = [
   "67th-street",
 ];
 
+// The hero dives into one photo until it fills the screen, so that photo
+// has to be the one that survives being shown that big. Most uploads are
+// only ~1200px wide; a small portrait shot stretched across a landscape
+// screen is what made the hero look blurry. Score every photo by how much
+// of a 1440x900 screen it can cover at its own resolution, and lead the
+// hero with the best one (and its project).
+async function orderForHero(projects: Project[]): Promise<Project[]> {
+  const candidates = projects.flatMap((p) => (p.images ?? []).map((img) => ({ p, img })));
+  if (candidates.length === 0) return projects;
+  const sizes = await Promise.all(candidates.map((c) => probeImageSize(c.img.url)));
+  let best = -1;
+  let bestScore = 0;
+  sizes.forEach((s, i) => {
+    if (!s) return;
+    const score = Math.min(s.width / 1440, s.height / 900);
+    if (score > bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  });
+  if (best < 0) return projects;
+  const { p, img } = candidates[best];
+  const lead: Project = { ...p, images: [img, ...(p.images ?? []).filter((x) => x !== img)] };
+  return [lead, ...projects.filter((x) => x !== p)];
+}
+
 export default async function Home() {
   // Pulled from Blob storage, same as the /projects page, so any hero
   // photos added in the admin show up here too. The static data/projects.ts
   // array never carries images.
   const projects = await readProjects();
+  const heroProjects = await orderForHero(projects);
   const selectedWork = selectedIds
     .map((id) => projects.find((p) => p.id === id))
     .filter((p): p is NonNullable<typeof p> => Boolean(p));
@@ -66,7 +95,7 @@ export default async function Home() {
       />
       {/* The portfolio-zoom hero opens the page. It carries id="hero", so
           the nav reads it as the section to stay transparent over. */}
-      <PortfolioZoomHero projects={projects} />
+      <PortfolioZoomHero projects={heroProjects} />
 
       {/* Step into our work */}
       <section className="border-t border-line">

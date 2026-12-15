@@ -97,6 +97,9 @@ function Viewer({
   const modeChangedAt = useRef(-1e9);
   const scrollTarget = useRef(0);
   const draggedRef = useRef(false);
+  // Each photo's real pixel size, read once it loads. The optimizer never
+  // upscales, so for the full-screen request this is the uploaded size.
+  const natural = useRef<({ w: number; h: number } | null)[]>([]);
   const n = images.length;
 
   useEffect(() => {
@@ -147,7 +150,21 @@ function Viewer({
         const stripW = m * tw + (m - 1) * tg;
         const sx = (W - stripW) / 2;
         return images.map((_, i) => {
-          if (i === ex) return { x: 0, y: 0, w: W, h: H, iw: W, ih: H, ix: 0, iy: 0, dim: 0 };
+          if (i === ex) {
+            // Full-bleed only when that doesn't stretch the photo much
+            // past its real size; otherwise show the whole photo, fitted
+            // and centred, which keeps small uploads from going soft.
+            const nat = natural.current[i];
+            if (nat && Math.max(W / nat.w, H / nat.h) > 1.35) {
+              const sc = Math.min(Math.min(W / nat.w, H / nat.h) * 0.92, 1.6);
+              const w = nat.w * sc;
+              const h = nat.h * sc;
+              const x = (W - w) / 2;
+              const y = (H - h) / 2;
+              return { x, y, w, h, iw: w, ih: h, ix: 0, iy: 0, dim: 0 };
+            }
+            return { x: 0, y: 0, w: W, h: H, iw: W, ih: H, ix: 0, iy: 0, dim: 0 };
+          }
           const slot = i < ex ? i : i - 1;
           const x = sx + slot * (tw + tg);
           const y = H - th - (L.mobile ? 18 : 24);
@@ -416,6 +433,10 @@ function Viewer({
               quality={90}
               sizes="100vw"
               draggable={false}
+              onLoad={(e) => {
+                const el = e.currentTarget;
+                natural.current[i] = { w: el.naturalWidth, h: el.naturalHeight };
+              }}
               priority={i < 3}
               className="object-cover"
             />
