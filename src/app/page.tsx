@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import BoardPanel from "@/components/BoardPanel";
 // The scroll-scrubbed Higgsfield video hero -- still fully intact below,
 // just not the one in use. To bring it back: swap this import and the
 // <PortfolioZoomHero /> call below for `import ScrubHero from
@@ -96,18 +95,6 @@ export default async function Home() {
       {/* The portfolio-zoom hero opens the page. It carries id="hero", so
           the nav reads it as the section to stay transparent over. */}
       <PortfolioZoomHero projects={heroProjects} />
-
-      {/* Step into our work */}
-      <section className="border-t border-line">
-        <div className="mx-auto max-w-5xl px-6 py-16 md:px-10 md:py-24">
-          <h2 className="font-display text-2xl font-medium tracking-[-0.03em] md:text-3xl">
-            Step into our work
-          </h2>
-          <div className="mt-12">
-            <BoardPanel />
-          </div>
-        </div>
-      </section>
 
       {/* How the work runs */}
       <section className="border-t border-line bg-canvas-deep">
