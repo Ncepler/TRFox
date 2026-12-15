@@ -511,7 +511,7 @@ export default function PortfolioZoomHero({ projects }: Props) {
       <div id="hero" data-cinematic="true" className="pz -mt-20">
         <div className="relative h-[100svh] overflow-hidden">
           {photos.map((p, i) => (
-            <div key={p.url + i} className="pz-fadeimg" style={{ opacity: i === active ? 1 : 0 }}>
+            <div key={p.url + i} className={`pz-fadeimg ${i === active ? "" : "is-off"}`} style={{ opacity: i === active ? 1 : 0 }}>
               <Image src={p.url} alt={p.caption || featured.address} fill priority={i === 0} quality={90} sizes="100vw" className="object-cover" />
             </div>
           ))}
@@ -553,7 +553,7 @@ export default function PortfolioZoomHero({ projects }: Props) {
                 {d.isTarget ? (
                   photos.map((p, pi) =>
                     pi === 0 || pi === active || everLanded ? (
-                      <div key={p.url + pi} className="pz-fadeimg" style={{ opacity: pi === active ? 1 : 0 }}>
+                      <div key={p.url + pi} className={`pz-fadeimg ${pi === active ? "" : "is-off"}`} style={{ opacity: pi === active ? 1 : 0 }}>
                         <Image
                           src={p.url}
                           alt={p.caption || featured.address}

@@ -104,12 +104,6 @@ function Viewer({
   const [crops, setCrops] = useState<Record<number, Crop>>({});
   const n = images.length;
 
-  // Keeps the previous photo's backdrop mounted so it can fade out.
-  const lastExpanded = useRef<number | null>(null);
-  useEffect(() => {
-    if (expanded !== null) lastExpanded.current = expanded;
-  }, [expanded]);
-
   useEffect(() => {
     expandedRef.current = expanded;
     modeChangedAt.current = performance.now();
@@ -419,17 +413,19 @@ function Viewer({
       className={`pr ${closing ? "is-closing" : ""}`}
     >
       {/* Ambient backdrop: the open photo, heavily blurred and dimmed,
-          filling the screen behind it. A small photo then sits in its own
-          light instead of floating in a black void. Tiny source size on
-          purpose -- it's blurred anyway. */}
+          filling the screen behind it, so a photo that can't go
+          full-bleed sits in its own light instead of a black void.
+          Switching photos blurs one backdrop into the next, the transition
+          from the reference's thumbnail-strip section: the outgoing layer
+          dissolves into an even heavier blur as the incoming one comes up
+          out of it. Every layer stays mounted (each is a tiny 96px image)
+          so the next one is already loaded and both halves can overlap. */}
       <div className={`pr-backdrop ${expanded !== null ? "is-shown" : ""}`} aria-hidden="true">
-        {images.map((img, i) =>
-          i === expanded || i === lastExpanded.current ? (
-            <div key={img.url + i} className="pr-backdrop-img" style={{ opacity: i === expanded ? 1 : 0 }}>
-              <Image src={img.url} alt="" fill sizes="96px" className="object-cover" />
-            </div>
-          ) : null
-        )}
+        {images.map((img, i) => (
+          <div key={img.url + i} className={`pr-backdrop-img ${i === expanded ? "is-in" : ""}`}>
+            <Image src={img.url} alt="" fill sizes="96px" loading="eager" className="object-cover" />
+          </div>
+        ))}
       </div>
       {images.map((img, i) => (
         <button

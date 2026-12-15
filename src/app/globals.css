@@ -124,7 +124,18 @@ body {
 .pz-fadeimg {
   position: absolute;
   inset: 0;
-  transition: opacity 700ms ease;
+  transition:
+    opacity 650ms cubic-bezier(0.4, 0, 0.2, 1),
+    filter 650ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 800ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Switching the landing photo: the same blur crossfade as the reference's
+   thumbnail strip -- the old photo dissolves into blur as the new one
+   sharpens out of it. */
+.pz-fadeimg.is-off {
+  filter: blur(22px);
+  transform: scale(1.04);
 }
 
 .pz-counter {
@@ -351,8 +362,19 @@ body {
 .pr-backdrop-img {
   position: absolute;
   inset: -12%;
+  opacity: 0;
+  filter: blur(96px) saturate(1.15) brightness(0.36);
+  transform: scale(1.14);
+  transition:
+    opacity 750ms cubic-bezier(0.4, 0, 0.2, 1),
+    filter 750ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pr-backdrop-img.is-in {
+  opacity: 1;
   filter: blur(48px) saturate(1.15) brightness(0.42);
-  transition: opacity 600ms ease;
+  transform: scale(1.02);
 }
 
 .pr-card {
