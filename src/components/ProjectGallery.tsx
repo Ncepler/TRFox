@@ -4,23 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ProjectImage } from "@/data/projects";
 import { secondaryButtonClass } from "@/lib/buttonStyles";
+import PhotoRow from "@/components/PhotoRow";
 
 type ProjectGalleryProps = {
   address: string;
   images: ProjectImage[];
 };
 
-// The "photo row" viewer: one big image at a time, a caption resting over
-// it, and a thumbnail filmstrip pinned to the bottom-right with a running
-// counter -- the layout from the "7 portfolio sections" reference video,
-// in place of the old centered tick-row pagination.
+// The "photo row" viewer: a fullscreen dialog wrapped around the PhotoRow
+// accordion -- one expanded panel plus the rest compressed to slivers in
+// the same row, each panel's photo panning slightly as the row re-flows.
+// This component owns the dialog chrome (close button, focus trap, Escape,
+// swipe) and the controlled index; PhotoRow is purely the row itself.
 export default function ProjectGallery({ address, images }: ProjectGalleryProps) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStartX = useRef<number | null>(null);
-  const filmstripRef = useRef<HTMLDivElement>(null);
 
   const photos = images;
 
@@ -76,13 +77,6 @@ export default function ProjectGallery({ address, images }: ProjectGalleryProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const strip = filmstripRef.current;
-    const active = strip?.querySelector<HTMLElement>('[data-active="true"]');
-    active?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
-  }, [open, index]);
-
   const onTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
   };
@@ -97,8 +91,6 @@ export default function ProjectGallery({ address, images }: ProjectGalleryProps)
   };
 
   if (photos.length === 0) return null;
-
-  const current = photos[index];
 
   return (
     <>
@@ -145,116 +137,12 @@ export default function ProjectGallery({ address, images }: ProjectGalleryProps)
             Close
           </button>
 
-          <div className="relative flex flex-1 items-center justify-center overflow-hidden">
-            {/* key={index} restarts the slide-in animation on every photo
-                change, the "parallax" settle from the reference video. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              key={index}
-              src={current.url}
-              alt={current.caption || `${address}, photo ${index + 1} of ${photos.length}`}
-              className="photo-row-image max-h-full max-w-full object-contain"
-            />
-            {current.caption && (
-              <div
-                className="pointer-events-none absolute inset-x-0 bottom-20 flex justify-center px-6 text-center font-display text-lg md:bottom-28"
-                style={{ color: "var(--color-canvas)", textShadow: "0 2px 16px rgba(0,0,0,0.6)" }}
-              >
-                {current.caption}
-              </div>
-            )}
-            {photos.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous photo"
-                  onClick={prev}
-                  onTouchStart={onTouchStart}
-                  onTouchEnd={onTouchEnd}
-                  className="absolute inset-y-0 left-0 w-1/3 cursor-w-resize"
-                />
-                <button
-                  type="button"
-                  aria-label="Next photo"
-                  onClick={next}
-                  onTouchStart={onTouchStart}
-                  onTouchEnd={onTouchEnd}
-                  className="absolute inset-y-0 right-0 w-1/3 cursor-e-resize"
-                />
-                <button
-                  type="button"
-                  aria-label="Previous photo"
-                  onClick={prev}
-                  className="tap-target absolute left-2 top-1/2 z-10 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full border border-canvas/40 bg-black/30 transition-transform duration-150 hover:scale-105 active:scale-95 md:left-4"
-                  style={{ color: "var(--color-canvas)" }}
-                >
-                  <svg width="14" height="24" viewBox="0 0 14 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M12 2L2 12l10 10"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next photo"
-                  onClick={next}
-                  className="tap-target absolute right-2 top-1/2 z-10 flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full border border-canvas/40 bg-black/30 transition-transform duration-150 hover:scale-105 active:scale-95 md:right-4"
-                  style={{ color: "var(--color-canvas)" }}
-                >
-                  <svg width="14" height="24" viewBox="0 0 14 24" fill="none" aria-hidden="true">
-                    <path
-                      d="M2 2l10 10L2 22"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </button>
-              </>
-            )}
-          </div>
-
           <div
-            className="flex flex-col gap-3 px-6 pb-6 md:flex-row md:items-center md:justify-between"
-            style={{ color: "var(--color-canvas)" }}
+            className="relative flex flex-1 items-center justify-center overflow-hidden px-3 pb-6 md:px-8"
+            onTouchStart={onTouchStart}
+            onTouchEnd={onTouchEnd}
           >
-            <span className="font-display text-sm">{address}</span>
-
-            {photos.length > 1 && (
-              <div className="flex items-center gap-3 md:justify-end">
-                <span className="shrink-0 font-display text-xs tabular-nums opacity-70">
-                  {index + 1} &mdash; {photos.length}
-                </span>
-                <div
-                  ref={filmstripRef}
-                  className="flex max-w-[min(60vw,420px)] gap-1.5 overflow-x-auto pb-1"
-                >
-                  {photos.map((photo, i) => (
-                    <button
-                      key={photo.url + i}
-                      type="button"
-                      data-active={i === index}
-                      aria-label={`Go to photo ${i + 1} of ${photos.length}`}
-                      aria-current={i === index}
-                      onClick={() => setIndex(i)}
-                      className="tap-target relative h-10 w-14 shrink-0 overflow-hidden rounded-sm border transition-opacity duration-150"
-                      style={{
-                        borderColor: i === index ? "var(--hero-accent, #C1502C)" : "transparent",
-                        opacity: i === index ? 1 : 0.55,
-                      }}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={photo.url} alt="" className="h-full w-full object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <PhotoRow address={address} images={photos} index={index} onIndexChange={setIndex} theme="dark" />
           </div>
           </div>,
           document.body
