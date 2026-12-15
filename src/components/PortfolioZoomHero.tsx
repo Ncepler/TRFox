@@ -2,277 +2,605 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Project } from "@/data/projects";
-import PhotoRow from "@/components/PhotoRow";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Project, ProjectImage } from "@/data/projects";
+import PhotoRowDialog from "@/components/PhotoRow";
 
 /* ------------------------------------------------------------------
-   The new opening of the site, in place of the scroll-scrubbed
-   Higgsfield video (still at src/components/ScrubHero.tsx, untouched --
-   swap the import back in src/app/page.tsx to bring it back).
+   The opening of the site, in place of the scroll-scrubbed Higgsfield
+   video (still at src/components/ScrubHero.tsx, untouched -- swap the
+   import back in src/app/page.tsx to bring it back).
 
-   Copied from the "Portfolio zoom" preloader in the "7 preloaders that
-   don't feel like AI slop" reference video, frame by frame:
+   Rebuilt from the "Portfolio zoom" preloader in the "7 preloaders"
+   reference, studied frame by frame:
 
-     1. An already-loaded hero holds for a beat (the resting PhotoRow,
-        see below -- it's mounted underneath from the very first frame).
-     2. Cut to black. Thumbnails of VARYING SIZES fade in at SCATTERED,
-        non-grid-aligned positions -- a masonry/confetti mosaic, never a
-        tidy 3x3.
-     3. The whole mosaic dives, fast and accelerating, toward one tile.
-        Tiles move at visibly different rates as they go -- real
-        parallax, not a flat scale-from-center -- and a thin white
-        loading-bar flash crosses the very top edge right as it converges.
-     4. It resolves exactly onto the full-bleed hero view: one large
-        photo with a title overlay and the rest of that project's shots
-        compressed to slivers beside it -- which is just the resting
-        state of PhotoRow for the featured project.
+     - A dense grid of project photos in five columns. On load the
+       columns slide in from opposite edges -- the centre column and the
+       outer pair rise, the two between them fall -- each tile with its
+       own stagger, decelerating into place.
+     - Then it dives into one tile: the grid grows around it, its
+       neighbours get pushed off screen, and the tile's frame opens up
+       faster than the photo inside it, until it's the full-bleed hero
+       with the project title over it.
 
-   The dive is real FLIP (First-Last-Invert-Play): the target tile's
-   transform is computed from its OWN measured rect vs. the ACTUAL
-   destination rect of PhotoRow's active panel (always mounted
-   underneath, just covered by this overlay), so it lands pixel-exact
-   rather than guessing at a fixed scale factor. The other tiles don't
-   converge anywhere -- they drift further along the same line from the
-   stage's centre through their own scattered position, and fade, which
-   is what makes it read as a camera diving past them rather than
-   everything zooming uniformly.
+   Unlike the reference (a timed preloader), the dive here is driven by
+   scroll, and the whole grid lives in real depth: every column sits at
+   its own distance from one perspective camera, and every tile is
+   projected through that camera on every frame. So scrolling, moving
+   the pointer, and the dive itself all produce true parallax -- nearer
+   columns travel faster and sit brighter, farther ones lag and dim --
+   and each photo also drifts inside its own frame. Tile sizes are
+   written in px, never by scaling a rasterised parent, so photos are
+   always drawn at the size they appear (that's what kept them sharp).
    ------------------------------------------------------------------ */
 
-type TileSpot = { top: number; left: number; width: number; height: number };
+const D = 1000; // camera-to-grid distance; tile depths are multiples of it
 
-// Percentages of the stage. Deliberately irregular -- no two widths or
-// heights match, nothing sits on a shared row/column line. Index 3 is
-// the dive target: roughly central, so the FLIP displacement reads as a
-// dive forward rather than a long diagonal pan.
-const SCATTER_LAYOUT: TileSpot[] = [
-  { top: 10, left: 5, width: 19, height: 27 },
-  { top: 58, left: 3, width: 15, height: 21 },
-  { top: 16, left: 28, width: 14, height: 19 },
-  { top: 36, left: 25, width: 25, height: 33 },
-  { top: 66, left: 26, width: 17, height: 23 },
-  { top: 8, left: 56, width: 17, height: 23 },
-  { top: 60, left: 60, width: 20, height: 27 },
-  { top: 28, left: 68, width: 16, height: 21 },
-  { top: 56, left: 80, width: 15, height: 20 },
-];
-const TARGET_INDEX = 3;
-const TILE_COUNT = SCATTER_LAYOUT.length;
+const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const smooth = (a: number, b: number, v: number) => {
+  const t = clamp((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeOutExpo = (t: number) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
 
-const HOLD_MS = 900;
-const DIVE_MS = 820;
-const FADE_MS = 380;
+type Variant = "desktop" | "mobile";
+
+const CONFIG: Record<
+  Variant,
+  { cols: number; colW: number; gapX: number; gapY: number; rows: number; depths: number[]; phases: number[] }
+> = {
+  // colW/gaps are fractions of viewport width. Depths are distance from
+  // the camera relative to the target column (1): the columns either
+  // side of centre sit nearer, the outer ones farther.
+  desktop: {
+    cols: 5,
+    colW: 0.205,
+    gapX: 0.017,
+    gapY: 0.028,
+    rows: 8,
+    depths: [1.16, 0.9, 1, 0.86, 1.12],
+    phases: [0.42, -0.31, 0, 0.27, -0.46],
+  },
+  mobile: {
+    cols: 3,
+    colW: 0.4,
+    gapX: 0.035,
+    gapY: 0.045,
+    rows: 12,
+    depths: [0.88, 1, 1.14],
+    phases: [-0.36, 0, 0.3],
+  },
+};
+
+// Height/width per tile, cycled per column so nothing lines up in rows.
+const ASPECTS = [0.64, 0.82, 0.62, 1.18, 0.7, 0.92, 0.6, 1.05, 0.75];
+const TARGET_ASPECT = 0.66;
+
+const ENTRANCE_MS = 1500;
+
+type TileDef = {
+  key: string;
+  col: number;
+  row: number;
+  aspect: number;
+  image: ProjectImage;
+  isTarget: boolean;
+};
+
+type TileGeo = {
+  wx: number;
+  wy: number;
+  ww: number;
+  wh: number;
+  restW: number;
+  restH: number;
+  Z: number;
+  dir: number;
+  delay: number;
+  shade: number;
+};
+
+type Geometry = {
+  W: number;
+  H: number;
+  tiles: TileGeo[];
+  targetIndex: number;
+  Sf: number;
+  A: number;
+};
+
+function hash(a: number, b: number) {
+  const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function buildTiles(variant: Variant, featured: Project, pool: ProjectImage[]): TileDef[] {
+  const { cols, rows } = CONFIG[variant];
+  const centre = (cols - 1) / 2;
+  const targetRow = Math.floor(rows / 2);
+  const tiles: TileDef[] = [];
+  let n = 0;
+  for (let col = 0; col < cols; col++) {
+    for (let row = 0; row < rows; row++) {
+      const isTarget = col === centre && row === targetRow;
+      const image = isTarget ? featured.images![0] : pool[(n * 5 + col * 3) % pool.length];
+      tiles.push({
+        key: `${col}-${row}`,
+        col,
+        row,
+        aspect: isTarget ? TARGET_ASPECT : ASPECTS[(row + col * 4) % ASPECTS.length],
+        image,
+        isTarget,
+      });
+      n++;
+    }
+  }
+  return tiles;
+}
+
+function measure(variant: Variant, defs: TileDef[], W: number, H: number): Geometry {
+  const cfg = CONFIG[variant];
+  const centre = (cfg.cols - 1) / 2;
+  const colW = W * cfg.colW;
+  const gapX = W * cfg.gapX;
+  const gapY = W * cfg.gapY;
+  const targetRow = Math.floor(cfg.rows / 2);
+
+  // Stack each column top to bottom, then slide it so the target sits
+  // just below centre and every other column is out of step with it.
+  const rest: { x: number; y: number; w: number; h: number }[] = [];
+  for (let col = 0; col < cfg.cols; col++) {
+    const colDefs = defs.filter((d) => d.col === col);
+    let y = 0;
+    const ys = colDefs.map((d) => {
+      const h = colW * d.aspect;
+      const top = y;
+      y += h + gapY;
+      return { top, h };
+    });
+    const anchor = ys[targetRow];
+    const anchorCentre = anchor.top + anchor.h / 2;
+    const want = col === centre ? H * 0.54 : H * 0.5 + cfg.phases[col] * colW;
+    const shift = want - anchorCentre;
+    const x = W / 2 + (col - centre) * (colW + gapX);
+    ys.forEach(({ top, h }) => rest.push({ x, y: top + shift + h / 2, w: colW, h }));
+  }
+
+  let targetIndex = 0;
+  const tiles = defs.map((d, i) => {
+    if (d.isTarget) targetIndex = i;
+    const r = rest[i];
+    const depth = cfg.depths[d.col];
+    const Z = depth * D;
+    const dist = Math.abs(d.col - centre);
+    return {
+      // World coordinates, chosen so that at rest (camera at the origin)
+      // each tile projects exactly onto its laid-out screen rect.
+      wx: ((r.x - W / 2) * Z) / D,
+      wy: ((r.y - H / 2) * Z) / D,
+      ww: (r.w * Z) / D,
+      wh: (r.h * Z) / D,
+      restW: r.w,
+      restH: r.h,
+      Z,
+      dir: dist % 2 === 0 ? -1 : 1,
+      delay: dist * 90 + hash(d.col, d.row) * 420,
+      // Farther columns sit dimmer: an atmospheric depth cue.
+      shade: clamp((depth - 0.9) * 1.5, 0, 0.32),
+    };
+  });
+
+  const t = tiles[targetIndex];
+  return { W, H, tiles, targetIndex, Sf: W / t.restW, A: H * 0.34 };
+}
 
 type Props = {
   projects: Project[];
 };
-
-function buildTiles(projects: Project[]): Project[] {
-  if (projects.length === 0) return [];
-  const tiles: Project[] = [];
-  for (let i = 0; i < TILE_COUNT; i++) tiles.push(projects[i % projects.length]);
-
-  // The target tile must be the featured project, so the dive lands on
-  // the exact photo PhotoRow is already showing underneath.
-  const featured = projects[0];
-  if (tiles[TARGET_INDEX].id !== featured.id) {
-    const swapIndex = tiles.findIndex((p) => p.id === featured.id);
-    const displaced = tiles[TARGET_INDEX];
-    tiles[TARGET_INDEX] = featured;
-    if (swapIndex !== -1) tiles[swapIndex] = displaced;
-  }
-  return tiles;
-}
 
 export default function PortfolioZoomHero({ projects }: Props) {
   const withImages = useMemo(
     () => projects.filter((p) => p.images && p.images.length > 0),
     [projects]
   );
-  const tiles = useMemo(() => buildTiles(withImages), [withImages]);
   const featured = withImages[0];
 
-  const [introVisible, setIntroVisible] = useState(false);
-  // "settle" sits between "scatter" and "dive": it cancels the tiles'
-  // entrance animation (which, held by fill-mode: forwards, would
-  // otherwise permanently out-rank both the dive's inline transform and
-  // the drift tiles' fade -- CSS animations beat transitions AND inline
-  // styles for whatever property they're still holding) without yet
-  // changing the transform/opacity those tiles land on. That has to be
-  // its own committed, painted frame: cancelling the animation and
-  // setting the new transform in the very same frame collapses into an
-  // instant snap instead of a transition, because the transition has no
-  // distinct "before" frame to interpolate from.
-  const [phase, setPhase] = useState<"scatter" | "settle" | "dive" | "fade">("scatter");
-  const [targetTransform, setTargetTransform] = useState("none");
+  const pool = useMemo(() => {
+    if (!featured) return [];
+    const seen = new Set<string>([featured.images![0].url]);
+    const out: ProjectImage[] = [];
+    // First photo of every project first, then the rest, so the grid
+    // shows the widest spread of work before repeating anything.
+    const maxLen = Math.max(...withImages.map((p) => p.images!.length));
+    for (let i = 0; i < maxLen; i++) {
+      for (const p of withImages) {
+        const img = p.images![i];
+        if (img && !seen.has(img.url)) {
+          seen.add(img.url);
+          out.push(img);
+        }
+      }
+    }
+    return out.length > 0 ? out : featured.images!;
+  }, [featured, withImages]);
 
-  const rowRef = useRef<HTMLDivElement>(null);
-  const targetTileRef = useRef<HTMLDivElement>(null);
-  const timersRef = useRef<number[]>([]);
+  const [variant, setVariant] = useState<Variant>("desktop");
+  const [reduced, setReduced] = useState(false);
+  const [landed, setLanded] = useState(false);
+  const [everLanded, setEverLanded] = useState(false);
+  const [active, setActive] = useState(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
 
-  useLayoutEffect(() => {
-    if (tiles.length === 0) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (sessionStorage.getItem("trfox-intro-seen")) return;
-    sessionStorage.setItem("trfox-intro-seen", "1");
+  const defs = useMemo(
+    () => (featured ? buildTiles(variant, featured, pool) : []),
+    [variant, featured, pool]
+  );
 
-    setIntroVisible(true);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const tileRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const imgRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const shadeRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const landingRef = useRef<HTMLDivElement>(null);
+  const loadbarRef = useRef<HTMLDivElement>(null);
+  const counterRef = useRef<HTMLDivElement>(null);
+  const cueRef = useRef<HTMLDivElement>(null);
+  const landedRef = useRef(false);
 
-    const toSettle = window.setTimeout(() => {
-      setPhase("settle");
-
-      // Double rAF: the first callback runs before the *next* paint (the
-      // settle frame may not have been committed yet), the second is
-      // guaranteed to run after it -- only then is there a real painted
-      // "before" frame for the dive's transition to start from.
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          // FLIP: measure the target tile where it actually is, and the
-          // live PhotoRow's active panel where it actually sits, right
-          // before the transition starts -- then compute the exact
-          // translate+scale that carries one onto the other.
-          const tileEl = targetTileRef.current;
-          const destEl = rowRef.current?.querySelector<HTMLElement>(
-            '.photo-row-panel[aria-current="true"]'
-          );
-          if (tileEl && destEl) {
-            const src = tileEl.getBoundingClientRect();
-            const dest = destEl.getBoundingClientRect();
-            const dx = dest.left + dest.width / 2 - (src.left + src.width / 2);
-            const dy = dest.top + dest.height / 2 - (src.top + src.height / 2);
-            const scaleX = dest.width / src.width;
-            const scaleY = dest.height / src.height;
-            setTargetTransform(
-              `translate(${dx}px, ${dy}px) scale(${scaleX}, ${scaleY})`
-            );
-          }
-          setPhase("dive");
-
-          // Scheduled from here, not from mount: the settle step above
-          // takes a couple of (variable-length) animation frames, and
-          // the dive's own transition duration has to be measured from
-          // the frame it actually started interpolating from, or it gets
-          // cut short by exactly however long that settle took.
-          const toFade = window.setTimeout(() => setPhase("fade"), DIVE_MS);
-          const toGone = window.setTimeout(
-            () => setIntroVisible(false),
-            DIVE_MS + FADE_MS
-          );
-          timersRef.current.push(toFade, toGone);
-        });
-      });
-    }, HOLD_MS);
-
-    timersRef.current = [toSettle];
-    return () => {
-      timersRef.current.forEach((t) => window.clearTimeout(t));
+  useEffect(() => {
+    const mq = matchMedia("(min-width: 768px)");
+    const rm = matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      setVariant(mq.matches ? "desktop" : "mobile");
+      setReduced(rm.matches);
     };
-    // Runs once: tiles is derived from the projects prop, which never
-    // changes identity meaningfully after the first render of this page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tiles.length]);
+    sync();
+    mq.addEventListener("change", sync);
+    rm.addEventListener("change", sync);
+    return () => {
+      mq.removeEventListener("change", sync);
+      rm.removeEventListener("change", sync);
+    };
+  }, []);
 
-  return (
-    <div id="hero" data-cinematic="true" className="zoom-hero -mt-20">
-      <div className="zoom-hero-stage">
-        <div className="zoom-hero-reveal">
-          <div className="mx-auto max-w-sm text-center md:max-w-md">
-            <Image
-              src="/text-logo-white.png"
-              alt="TRFox Contracting"
-              width={248}
-              height={145}
-              priority
-              className="mx-auto h-auto w-40 md:w-48"
-            />
-            <p className="mt-3 font-display text-xs font-medium uppercase tracking-[0.18em] opacity-70">
-              General contracting
-            </p>
-          </div>
+  useEffect(() => {
+    if (reduced || defs.length === 0) return;
+    const section = sectionRef.current;
+    const stage = stageRef.current;
+    if (!section || !stage) return;
 
-          <div className="mt-10 h-[56vh] max-h-[560px] min-h-[280px] md:mt-14">
-            {featured ? (
-              <PhotoRow
-                ref={rowRef}
-                address={featured.address}
-                images={featured.images!}
-                index={0}
-                onIndexChange={() => {}}
-                theme="dark"
-              />
-            ) : (
-              <p className="mx-auto max-w-[36ch] text-center text-sm opacity-70">
-                Project photos go here once they&rsquo;re added in the admin.
-              </p>
-            )}
-          </div>
+    let geo = measure(variant, defs, stage.clientWidth, stage.clientHeight);
+    let raf = 0;
+    let last = performance.now();
+    const start = last;
+    let visible = true;
+    let pS = -1; // smoothed scroll progress; -1 = not yet initialised
+    let mx = 0;
+    let my = 0;
+    let mxS = 0;
+    let myS = 0;
+    let dirty = true;
+    let lastSig = "";
 
-          <div className="mt-12 text-center">
-            <Link href="/projects" className="hero-link-underline font-display text-sm">
-              All projects
-            </Link>
+    const onResize = () => {
+      geo = measure(variant, defs, stage.clientWidth, stage.clientHeight);
+      dirty = true;
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      mx = (e.clientX / window.innerWidth) * 2 - 1;
+      my = (e.clientY / window.innerHeight) * 2 - 1;
+    };
+
+    const render = (now: number) => {
+      const { W, H, tiles, targetIndex, Sf, A } = geo;
+      const elapsed = now - start;
+
+      // Dive progress: starts after a little scroll, lands with a
+      // stretch of scroll left over to sit on the full-bleed hero.
+      const e = clamp((pS - 0.1) / 0.66);
+      const eZ = easeInOutCubic(e);
+      const pre = smooth(0, 0.12, pS);
+      const s = Math.pow(Sf, eZ) * lerp(1 + 0.06 * pre, 1, eZ);
+      const target = tiles[targetIndex];
+      const Zc = target.Z - D / s;
+
+      const entr = (t: TileGeo) =>
+        t.dir * H * 1.25 * (1 - easeOutExpo(clamp((elapsed - t.delay) / ENTRANCE_MS)));
+      const offY = (t: TileGeo) => t.dir * A * pS + entr(t);
+
+      const eCam = easeInOutCubic(clamp(e * 1.12));
+      const camX = lerp(0, target.wx, eCam) + mxS * 34 * (1 - e);
+      const camY = lerp(0, target.wy + offY(target), eCam) + myS * 22 * (1 - e);
+      const m = easeInOutCubic(smooth(0.25, 1, e));
+      const others = 1 - smooth(0.78, 0.96, e);
+
+      for (let i = 0; i < tiles.length; i++) {
+        const t = tiles[i];
+        const el = tileRefs.current[i];
+        const box = imgRefs.current[i];
+        const shade = shadeRefs.current[i];
+        if (!el || !box || !shade) continue;
+        const isTarget = i === targetIndex;
+        const Zr = t.Z - Zc;
+        if (!isTarget && (Zr < D * 0.14 || others <= 0.001)) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        const k = D / Zr;
+        const cx = W / 2 + (t.wx - camX) * k;
+        const cy = H / 2 + (t.wy + offY(t) - camY) * k;
+        const fw = t.ww * k;
+        let fh = t.wh * k;
+        if (isTarget) fh *= lerp(1, H / (t.restH * Sf), m);
+
+        if (cx + fw / 2 < -60 || cx - fw / 2 > W + 60 || cy + fh / 2 < -60 || cy - fh / 2 > H + 60) {
+          el.style.visibility = "hidden";
+          continue;
+        }
+        el.style.visibility = "visible";
+        el.style.transform = `translate3d(${(cx - fw / 2).toFixed(2)}px, ${(cy - fh / 2).toFixed(2)}px, 0)`;
+        el.style.width = `${fw.toFixed(2)}px`;
+        el.style.height = `${fh.toFixed(2)}px`;
+
+        // Photo-in-frame parallax: the photo is larger than its frame
+        // and lags behind the frame's own motion across the screen.
+        const parX = clamp((W / 2 - cx) / (W * 0.6), -1, 1);
+        const parY = clamp((H / 2 - cy) / (H * 0.6), -1, 1);
+        let iw: number;
+        let ih: number;
+        let pull = 1;
+        if (isTarget) {
+          // Sized to the final full-bleed frame, scaled by the camera,
+          // and starting a little zoomed in so the frame opens up faster
+          // than the photo grows -- the reveal from the reference.
+          const bw = (W * s) / Sf;
+          const bh = (H * s) / Sf;
+          const cover = Math.max(fw / bw, fh / bh);
+          const kk = Math.max(cover, lerp(1.24, 1, easeOutCubic(e)));
+          iw = bw * kk;
+          ih = bh * kk;
+          pull = 1 - e;
+          el.style.opacity = "1";
+          shade.style.opacity = (t.shade * (1 - e)).toFixed(3);
+        } else {
+          iw = fw * 1.16;
+          ih = fh * 1.32;
+          el.style.opacity = others.toFixed(3);
+          shade.style.opacity = Math.min(0.75, t.shade + e * 0.35).toFixed(3);
+        }
+        const left = (fw - iw) / 2 + parX * ((iw - fw) / 2) * pull;
+        const top = (fh - ih) / 2 + parY * ((ih - fh) / 2) * pull;
+        box.style.transform = `translate3d(${left.toFixed(2)}px, ${top.toFixed(2)}px, 0)`;
+        box.style.width = `${iw.toFixed(2)}px`;
+        box.style.height = `${ih.toFixed(2)}px`;
+      }
+
+      if (counterRef.current) {
+        const c = clamp(elapsed / (ENTRANCE_MS * 0.9));
+        counterRef.current.textContent = `${Math.round(easeOutCubic(c) * 100)}%`;
+        counterRef.current.style.opacity = (1 - smooth(ENTRANCE_MS * 0.95, ENTRANCE_MS * 1.25, elapsed)).toFixed(3);
+      }
+      if (cueRef.current) {
+        cueRef.current.style.opacity = (
+          smooth(ENTRANCE_MS * 1.1, ENTRANCE_MS * 1.6, elapsed) *
+          (1 - smooth(0.01, 0.07, pS))
+        ).toFixed(3);
+      }
+      if (loadbarRef.current) {
+        loadbarRef.current.style.transform = `scaleX(${smooth(0.8, 0.97, e).toFixed(4)})`;
+        loadbarRef.current.style.opacity = (1 - smooth(0.975, 1, e)).toFixed(3);
+      }
+      if (landingRef.current) {
+        landingRef.current.style.opacity = smooth(0.9, 1, e).toFixed(3);
+      }
+      const nowLanded = e > 0.96;
+      if (nowLanded !== landedRef.current) {
+        landedRef.current = nowLanded;
+        setLanded(nowLanded);
+        if (nowLanded) setEverLanded(true);
+      }
+    };
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.064, (now - last) / 1000);
+      last = now;
+
+      const rect = section.getBoundingClientRect();
+      const total = Math.max(1, rect.height - stage.clientHeight);
+      const p = clamp(-rect.top / total);
+      pS = pS < 0 ? p : pS + (p - pS) * (1 - Math.exp(-dt * 7));
+      if (Math.abs(p - pS) < 0.0001) pS = p;
+      mxS += (mx - mxS) * (1 - Math.exp(-dt * 3.5));
+      myS += (my - myS) * (1 - Math.exp(-dt * 3.5));
+
+      const entering = now - start < ENTRANCE_MS * 1.7 + 600;
+      const sig = `${pS.toFixed(5)}|${mxS.toFixed(4)}|${myS.toFixed(4)}`;
+      if (visible && (dirty || entering || sig !== lastSig)) {
+        render(now);
+        lastSig = sig;
+        dirty = false;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) dirty = true;
+    });
+    io.observe(section);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("pointermove", onPointer, { passive: true });
+    raf = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      io.disconnect();
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("pointermove", onPointer);
+    };
+  }, [variant, defs, reduced]);
+
+  if (!featured) {
+    return (
+      <div id="hero" data-cinematic="true" className="pz -mt-20">
+        <div className="flex h-[100svh] flex-col items-center justify-center px-6 text-center">
+          <Image src="/text-logo-white.png" alt="TRFox Contracting" width={248} height={145} priority className="h-auto w-44" />
+          <p className="mt-6 max-w-[36ch] text-sm opacity-70">
+            Project photos go here once they&rsquo;re added in the admin.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const photos = featured.images!;
+
+  const landing = (
+    <>
+      <div className="pz-landing-scrim" />
+      <div className="pz-title">
+        {featured.area && (
+          <p className="text-[0.6875rem] font-medium uppercase tracking-[0.2em] opacity-80">{featured.area}</p>
+        )}
+        <h1 className="mt-3 text-[clamp(2rem,5.2vw,4.25rem)] font-medium leading-[1.02] tracking-[-0.035em]">
+          {featured.address}
+        </h1>
+        <div className="mt-7 flex items-center justify-center gap-5">
+          <button type="button" className="pz-btn" onClick={() => setViewerOpen(true)}>
+            View project
+          </button>
+          <Link href="/projects" className="hero-link-underline text-sm">
+            All projects
+          </Link>
+        </div>
+      </div>
+      {photos.length > 1 && (
+        <div className="pz-thumbs" role="group" aria-label={`Photos of ${featured.address}`}>
+          {photos.map((p, i) => (
+            <button
+              key={p.url + i}
+              type="button"
+              className="pz-thumb"
+              aria-label={`Show photo ${i + 1} of ${photos.length}`}
+              aria-current={i === active}
+              onClick={() => setActive(i)}
+            >
+              <Image src={p.url} alt="" fill sizes="64px" className="object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const viewer = (
+    <PhotoRowDialog
+      open={viewerOpen}
+      onClose={() => setViewerOpen(false)}
+      address={featured.address}
+      images={photos}
+    />
+  );
+
+  if (reduced) {
+    return (
+      <div id="hero" data-cinematic="true" className="pz -mt-20">
+        <div className="relative h-[100svh] overflow-hidden">
+          {photos.map((p, i) => (
+            <div key={p.url + i} className="pz-fadeimg" style={{ opacity: i === active ? 1 : 0 }}>
+              <Image src={p.url} alt={p.caption || featured.address} fill priority={i === 0} quality={90} sizes="100vw" className="object-cover" />
+            </div>
+          ))}
+          <div className="pz-landing is-live" style={{ opacity: 1 }}>
+            {landing}
           </div>
         </div>
-
-        {introVisible && (
-          <button
-            type="button"
-            onClick={() => setIntroVisible(false)}
-            aria-label="Skip intro"
-            className={`zoom-intro zoom-intro--${phase}`}
-          >
-            <div className="zoom-mosaic">
-              {tiles.map((project, i) => {
-                const spot = SCATTER_LAYOUT[i];
-                const isTarget = i === TARGET_INDEX;
-                // Parallax drift: tiles continue outward along the same
-                // line from the stage's centre through their own
-                // scattered position -- the farther out a tile already
-                // sits, the farther (and faster-reading) it drifts.
-                const cx = spot.left + spot.width / 2;
-                const cy = spot.top + spot.height / 2;
-                const driftX = (cx - 50) * 1.7;
-                const driftY = (cy - 50) * 1.7;
-
-                return (
-                  <div
-                    key={`${project.id}-${i}`}
-                    ref={isTarget ? targetTileRef : undefined}
-                    className={`zoom-tile ${isTarget ? "zoom-tile-target" : "zoom-tile-drift"}`}
-                    style={{
-                      top: `${spot.top}%`,
-                      left: `${spot.left}%`,
-                      width: `${spot.width}%`,
-                      height: `${spot.height}%`,
-                      ["--i" as string]: String(i),
-                      ["--dx" as string]: `${driftX}vw`,
-                      ["--dy" as string]: `${driftY}vh`,
-                      // Stays applied through "fade" too: dropping it
-                      // back to `undefined` right as the overlay starts
-                      // fading would snap the tile back to its scattered
-                      // position for one frame before the fade hides it.
-                      transform:
-                        isTarget && (phase === "dive" || phase === "fade")
-                          ? targetTransform
-                          : undefined,
-                    }}
-                  >
-                    <Image
-                      src={project.images![0].url}
-                      alt=""
-                      fill
-                      sizes="30vw"
-                      priority={isTarget}
-                      className="object-cover"
-                    />
-                  </div>
-                );
-              })}
-            </div>
-            <span className="zoom-loadbar" aria-hidden="true" />
-          </button>
-        )}
+        {viewer}
       </div>
+    );
+  }
+
+  return (
+    <div id="hero" data-cinematic="true" ref={sectionRef} className="pz -mt-20" style={{ height: "380svh" }}>
+      <div ref={stageRef} className="pz-stage">
+        {defs.map((d, i) => {
+          const depthZ = CONFIG[variant].depths[d.col];
+          return (
+            <div
+              key={d.key}
+              ref={(el) => {
+                tileRefs.current[i] = el;
+              }}
+              className="pz-tile"
+              aria-hidden={!d.isTarget}
+              style={{
+                visibility: "hidden",
+                // Nearer columns paint over farther ones; the target
+                // always on top so nothing crosses it on the way in.
+                zIndex: d.isTarget ? 100 : Math.round((2 - depthZ) * 20),
+              }}
+            >
+              <div
+                ref={(el) => {
+                  imgRefs.current[i] = el;
+                }}
+                className="pz-img"
+              >
+                {d.isTarget ? (
+                  photos.map((p, pi) =>
+                    pi === 0 || pi === active || everLanded ? (
+                      <div key={p.url + pi} className="pz-fadeimg" style={{ opacity: pi === active ? 1 : 0 }}>
+                        <Image
+                          src={p.url}
+                          alt={p.caption || featured.address}
+                          fill
+                          priority={pi === 0}
+                          quality={90}
+                          sizes="100vw"
+                          className="object-cover"
+                        />
+                      </div>
+                    ) : null
+                  )
+                ) : (
+                  <Image
+                    src={d.image.url}
+                    alt=""
+                    fill
+                    sizes={variant === "desktop" ? "34vw" : "70vw"}
+                    className="object-cover"
+                  />
+                )}
+              </div>
+              <div
+                ref={(el) => {
+                  shadeRefs.current[i] = el;
+                }}
+                className="pz-shade"
+                style={{ opacity: 0 }}
+              />
+            </div>
+          );
+        })}
+
+        <div ref={counterRef} className="pz-counter" aria-hidden="true">
+          0%
+        </div>
+        <div ref={loadbarRef} className="pz-loadbar" aria-hidden="true" />
+        <div ref={cueRef} className="pz-cue" aria-hidden="true" style={{ opacity: 0 }}>
+          <span>Scroll</span>
+          <span className="pz-cue-line" />
+        </div>
+
+        <div ref={landingRef} className={`pz-landing ${landed ? "is-live" : ""}`} aria-hidden={!landed}>
+          {landing}
+        </div>
+      </div>
+      {viewer}
     </div>
   );
 }

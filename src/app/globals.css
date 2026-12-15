@@ -69,310 +69,565 @@ body {
   }
 }
 
-/* "Photo row" viewer (src/components/ProjectGallery.tsx): each photo
-   settles in with a slight scale/drift rather than popping in flat. */
-.photo-row-image {
-  animation: photo-row-in 420ms cubic-bezier(0.22, 1, 0.36, 1);
+/* ============================================================
+   Portfolio zoom hero (src/components/PortfolioZoomHero.tsx)
+
+   Every tile's position and size is written per frame from JS by a
+   perspective camera, so nothing here animates on its own. Dimensions
+   are set in px (not via a scaled parent) so photos are always drawn at
+   the size they appear -- scaling a rasterised layer up is what made the
+   previous version blurry.
+   ============================================================ */
+
+.pz {
+  position: relative;
+  background-color: #0f0e0d;
+  color: var(--hero-ink);
+  font-family: var(--font-hero);
 }
 
-@keyframes photo-row-in {
-  from {
-    opacity: 0;
-    transform: scale(1.035) translateY(6px);
-  }
-  to {
+.pz-stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+  contain: strict;
+}
+
+.pz-tile {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  background-color: #1b1a18;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.pz-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.pz-img img {
+  transition: opacity 500ms ease;
+}
+
+.pz-shade {
+  position: absolute;
+  inset: 0;
+  background-color: #0b0a09;
+  pointer-events: none;
+}
+
+.pz-fadeimg {
+  position: absolute;
+  inset: 0;
+  transition: opacity 700ms ease;
+}
+
+.pz-counter {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(242, 239, 233, 0.75);
+  pointer-events: none;
+  z-index: 200;
+}
+
+.pz-loadbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  width: 100%;
+  background-color: var(--hero-ink);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+  z-index: 210;
+}
+
+.pz-cue {
+  position: absolute;
+  left: 50%;
+  bottom: 1.75rem;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.6875rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(242, 239, 233, 0.8);
+  pointer-events: none;
+  z-index: 200;
+}
+
+.pz-cue-line {
+  width: 1px;
+  height: 2.25rem;
+  background: linear-gradient(to bottom, rgba(242, 239, 233, 0.8), transparent);
+  animation: pz-cue 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  transform-origin: top center;
+}
+
+@keyframes pz-cue {
+  0% {
+    transform: scaleY(0);
     opacity: 1;
-    transform: scale(1) translateY(0);
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .photo-row-image {
-    animation: none;
-  }
-}
-
-/* "Hotel slider" project browser (src/components/HotelSlider.tsx): the
-   whole row settles in on every project change, keyed by project id. */
-.hotel-slide {
-  animation: hotel-slide-in 480ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes hotel-slide-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
-  }
-  to {
+  60% {
+    transform: scaleY(1);
     opacity: 1;
-    transform: scale(1);
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 0;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hotel-slide {
-    animation: none;
+.pz-landing {
+  position: absolute;
+  inset: 0;
+  z-index: 220;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.pz-landing.is-live {
+  pointer-events: auto;
+}
+
+.pz-landing-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 50%, rgba(8, 7, 6, 0.45), transparent 70%),
+    linear-gradient(to top, rgba(8, 7, 6, 0.6), transparent 35%);
+  pointer-events: none;
+}
+
+.pz-title {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(90vw, 44rem);
+  transform: translate(-50%, -50%);
+  text-align: center;
+  text-shadow: var(--hero-tshadow);
+}
+
+.pz-thumbs {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  display: flex;
+  gap: 0.375rem;
+}
+
+.pz-thumb {
+  position: relative;
+  width: 4rem;
+  height: 2.75rem;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.55;
+  outline: 1px solid transparent;
+  outline-offset: 2px;
+  transition: opacity 200ms ease, outline-color 200ms ease, transform 200ms ease;
+}
+
+.pz-thumb:hover {
+  opacity: 0.9;
+}
+
+.pz-thumb[aria-current="true"] {
+  opacity: 1;
+  outline-color: rgba(242, 239, 233, 0.85);
+}
+
+@media (max-width: 767px) {
+  .pz-thumbs {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
   }
+
+  .pz-thumb {
+    width: 3rem;
+    height: 2.125rem;
+  }
+}
+
+.pz-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 239, 233, 0.55);
+  padding: 0.6rem 1.25rem;
+  font-size: 0.875rem;
+  color: var(--hero-ink);
+  background: rgba(10, 9, 8, 0.25);
+  backdrop-filter: blur(6px);
+  transition: background-color 200ms ease, transform 150ms ease;
+}
+
+.pz-btn:hover {
+  background: rgba(242, 239, 233, 0.14);
+}
+
+.pz-btn:active {
+  transform: scale(0.97);
 }
 
 /* ============================================================
-   Portfolio-zoom hero (src/components/PortfolioZoomHero.tsx)
+   Photo row viewer (src/components/PhotoRow.tsx)
 
-   Replaces the scroll-scrubbed video hero at the top of the home page.
-   Reuses the scrub hero's dark, off-white hero tokens defined above
-   (--hero-ink, --hero-canvas, --font-hero) rather than new ones, since
-   it's the same "dark stage at the top of a light page" role.
+   Cards are positioned per frame from JS (row scroll, parallax, and the
+   expand/collapse morph all share one spring), so this is only chrome.
    ============================================================ */
 
-.zoom-hero {
-  position: relative;
-  background-color: var(--hero-canvas);
+.pr {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background-color: #0f0e0d;
   color: var(--hero-ink);
   font-family: var(--font-hero);
   overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  outline: none;
+  animation: pr-in 320ms ease both;
 }
 
-.zoom-hero-stage {
-  position: relative;
-  min-height: 100svh;
-  display: flex;
-  align-items: center;
+.pr.is-closing {
+  animation: pr-out 280ms ease both;
 }
 
-.zoom-hero-reveal {
-  width: 100%;
-  padding: 7.5rem 1.5rem 4.5rem;
-}
-
-.zoom-intro {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  display: block;
-  border: 0;
-  margin: 0;
-  padding: 0;
-  cursor: pointer;
-  background-color: #000;
-  transition: opacity 380ms ease;
-}
-
-.zoom-intro--fade {
-  opacity: 0;
-  /* Stays clickable-looking but inert once it's fading: nothing below
-     it should receive a stray click meant to skip the intro. */
-  pointer-events: none;
-}
-
-/* The scattered mosaic: each .zoom-tile is positioned independently via
-   inline top/left/width/height (see SCATTER_LAYOUT in the component),
-   never on a shared grid -- that irregularity is what separates this
-   from a generic 3x3 zoom. */
-.zoom-mosaic {
-  position: absolute;
-  inset: 0;
-}
-
-.zoom-tile {
-  position: absolute;
-  overflow: hidden;
-  border-radius: 0.375rem;
-  opacity: 0;
-  animation: zoom-tile-in 380ms ease forwards;
-  animation-delay: calc(var(--i) * 60ms);
-  will-change: transform, opacity;
-}
-
-/* A running (or fill-mode: forwards-held) CSS animation always outranks
-   both inline styles and transitions for the properties it touches --
-   so the entrance pop above, left holding transform/opacity forever via
-   `forwards`, would otherwise silently block the dive's FLIP transform
-   and the drift tiles' fade-out no matter what either one set. Cancel it
-   once settling starts, and re-pin opacity explicitly in its place: the
-   animation was the only thing keeping these tiles visible (the base
-   rule above has opacity: 0 on its own), so without this they'd all
-   vanish the instant their entrance animation is cancelled, before the
-   dive even has a chance to show the target tile. Same specificity as
-   the drift fade below, so source order decides -- this has to come
-   first for that rule to still be able to override it back to 0. */
-.zoom-intro--settle .zoom-tile,
-.zoom-intro--dive .zoom-tile,
-.zoom-intro--fade .zoom-tile {
-  animation: none;
-  opacity: 1;
-}
-
-/* The dive: the target tile gets an exact FLIP transform applied inline
-   from JS (measured against PhotoRow's real active-panel rect), eased
-   in hard -- a camera accelerating toward one point. Every other tile
-   drifts further out along its own line from centre and fades, so nearby
-   tiles clearly move at a different rate than the target: real parallax,
-   not a uniform scale. */
-.zoom-intro--dive .zoom-tile-target {
-  transition: transform 820ms cubic-bezier(0.55, 0, 0.85, 0.15);
-}
-
-.zoom-intro--dive .zoom-tile-drift,
-.zoom-intro--fade .zoom-tile-drift {
-  transform: translate(var(--dx), var(--dy)) scale(1.3);
-  opacity: 0;
-  transition: transform 820ms cubic-bezier(0.3, 0, 0.7, 1), opacity 560ms ease;
-}
-
-/* A thin white loading-bar flash across the very top edge, timed to
-   land right as the dive converges. */
-.zoom-loadbar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--hero-ink);
-  opacity: 0;
-  transform: scaleX(0);
-  transform-origin: left center;
-  pointer-events: none;
-}
-
-.zoom-intro--dive .zoom-loadbar {
-  animation: zoom-loadbar-flash 820ms ease forwards;
-}
-
-@keyframes zoom-loadbar-flash {
-  0%,
-  62% {
-    opacity: 0;
-    transform: scaleX(0);
-  }
-  74% {
-    opacity: 1;
-    transform: scaleX(0.6);
-  }
-  88% {
-    opacity: 1;
-    transform: scaleX(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scaleX(1);
-  }
-}
-
-@keyframes zoom-tile-in {
+@keyframes pr-in {
   from {
     opacity: 0;
-    transform: scale(0.9);
   }
   to {
     opacity: 1;
-    transform: scale(1);
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .zoom-tile {
-    animation: none;
+@keyframes pr-out {
+  from {
     opacity: 1;
   }
-  .zoom-intro,
-  .zoom-tile-target,
-  .zoom-tile-drift,
-  .zoom-loadbar {
-    transition: none;
-    animation: none;
+  to {
+    opacity: 0;
   }
 }
 
-/* ============================================================
-   Photo row (src/components/PhotoRow.tsx)
-
-   A horizontal accordion: one panel wide (the active photo), the rest
-   compressed to slivers in the same row. Flex-grow is animatable, so
-   the whole re-flow -- not just an opacity crossfade -- is what
-   transitions. Each photo is rendered a little larger than its own
-   panel and panned left/right of centre depending which side of the
-   active panel it's on, so a collapsing or expanding panel reveals a
-   *different slice* of its photo rather than a static crop -- that
-   motion reads as the "little parallax effect" from the reference.
-   ============================================================ */
-
-.photo-row {
-  position: relative;
-  display: flex;
-  width: 100%;
-  height: 100%;
-  gap: 0.375rem;
+.pr-card {
+  position: absolute;
+  left: 0;
+  top: 0;
   overflow: hidden;
-  border-radius: 0.75rem;
-  background-color: var(--hero-canvas);
-}
-
-.photo-row-panel {
-  position: relative;
-  flex-grow: var(--grow, 1);
-  flex-shrink: 1;
-  flex-basis: 0;
-  min-width: 2.25rem;
-  height: 100%;
   border: 0;
   padding: 0;
   margin: 0;
-  background: none;
+  background-color: #1b1a18;
   cursor: pointer;
-  overflow: hidden;
-  transition: flex-grow 650ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
-.photo-row-img {
-  position: absolute;
-  inset: 0;
-  transform: scale(1.18) translateX(calc(var(--side, 0) * 5%));
-  transition: transform 650ms cubic-bezier(0.16, 1, 0.3, 1);
+.pr-card:focus-visible {
+  outline: 2px solid var(--hero-ink);
+  outline-offset: 3px;
 }
 
-.photo-row-scrim {
+.pr-img {
   position: absolute;
-  inset: 0;
-  top: 55%;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent);
+  left: 0;
+  top: 0;
   pointer-events: none;
 }
 
-.photo-row-caption {
+.pr-shade {
   position: absolute;
-  left: 1.25rem;
-  right: 1.25rem;
-  bottom: 1rem;
-  text-align: left;
-  font-family: var(--font-hero);
-  font-size: 1.0625rem;
-  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  inset: 0;
+  background: #0b0a09;
+  pointer-events: none;
 }
 
-.photo-row-counter {
-  /* Top-left, not top-right: ProjectGallery's fullscreen dialog puts its
-     own Close button top-right, and the two would otherwise overlap. */
+.pr-chrome {
   position: absolute;
-  left: 1rem;
-  top: 1rem;
-  z-index: 2;
-  font-family: var(--font-hero);
+  z-index: 50;
   font-size: 0.75rem;
-  letter-spacing: 0.02em;
-  font-variant-numeric: tabular-nums;
-  padding: 0.25rem 0.625rem;
+  letter-spacing: 0.08em;
+  color: rgba(242, 239, 233, 0.8);
+}
+
+.pr-btn {
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(242, 239, 233, 0.4);
+  padding: 0.5rem 1rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0.02em;
+  color: var(--hero-ink);
+  background: rgba(10, 9, 8, 0.35);
+  backdrop-filter: blur(6px);
+  transition: background-color 200ms ease, transform 150ms ease;
+}
+
+.pr-btn:hover {
+  background: rgba(242, 239, 233, 0.14);
+}
+
+.pr-btn:active {
+  transform: scale(0.96);
+}
+
+.pr-caption {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 40;
+  width: min(88vw, 40rem);
+  text-align: center;
+  font-size: clamp(1.25rem, 2.4vw, 2rem);
+  letter-spacing: -0.02em;
+  text-shadow: var(--hero-tshadow);
   pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, calc(-50% + 14px));
+  transition: opacity 450ms ease, transform 650ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pr-caption.is-shown {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+  transition-delay: 250ms;
+}
+
+/* ============================================================
+   Hotel slider (src/components/HotelSlider.tsx)
+
+   One image per project on a continuous track. The centre slide is
+   taller, its neighbours shorter and faded; moving the track re-sizes
+   all of them in the same transition, and each photo drifts inside its
+   own frame against the track's direction for depth. Sizes are in cqw
+   so the whole thing scales with its container.
+   ============================================================ */
+
+.hs {
+  container-type: inline-size;
+  max-width: 1800px;
+  margin-inline: auto;
+}
+
+.hs-stage {
+  position: relative;
+  height: 24cqw;
+}
+
+.hs-slide {
+  --w: 27cqw;
+  --gap: 3cqw;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--w);
+  height: 17cqw;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background-color: var(--color-canvas-deep);
+  opacity: 0.5;
+  transform: translate(calc(-50% + var(--rel) * (var(--w) + var(--gap))), -50%);
+  transition:
+    transform 950ms cubic-bezier(0.76, 0, 0.24, 1),
+    height 950ms cubic-bezier(0.76, 0, 0.24, 1),
+    opacity 700ms ease;
+}
+
+.hs-slide.is-current {
+  height: 23cqw;
+  opacity: 1;
+}
+
+.hs-slide.is-far {
+  opacity: 0;
+}
+
+.hs-slide.is-jump {
+  transition: none;
+}
+
+.hs-slide-img {
+  position: absolute;
+  inset: 0 -14%;
+  transform: translateX(calc(var(--rel) * -7%)) scale(1.04);
+  transition: transform 950ms cubic-bezier(0.76, 0, 0.24, 1);
+}
+
+.hs-slide.is-jump .hs-slide-img {
+  transition: none;
+}
+
+.hs-titles {
+  position: relative;
+  height: 4.5rem;
+  overflow: hidden;
+}
+
+.hs-title {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.hs-title.is-in {
+  animation: hs-title-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: 320ms;
+}
+
+.hs-title.is-out {
+  animation: hs-title-out 420ms cubic-bezier(0.7, 0, 0.84, 0) both;
+}
+
+@keyframes hs-title-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--dir) * 48px));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes hs-title-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--dir) * -48px));
+  }
+}
+
+.hs-body {
+  animation: hs-body-in 800ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: 520ms;
+}
+
+@keyframes hs-body-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hs-next {
+  position: absolute;
+  top: 50%;
+  right: calc(50% - (27cqw * 1.5 + 3cqw) - 1.25rem);
+  z-index: 5;
+  display: flex;
+  width: 2.5rem;
+  height: 2.5rem;
+  transform: translateY(-50%);
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background-color: var(--color-ink);
+  color: var(--color-canvas);
+  transition: transform 150ms ease;
+}
+
+.hs-next:hover {
+  transform: translateY(-50%) scale(1.06);
+}
+
+.hs-next:active {
+  transform: translateY(-50%) scale(0.95);
+}
+
+.hs-prev {
+  position: absolute;
+  top: 50%;
+  left: calc(50% - (27cqw * 1.5 + 3cqw) - 3rem);
+  z-index: 5;
+  display: flex;
+  width: 2.5rem;
+  height: 2.5rem;
+  transform: translateY(-50%);
+  align-items: center;
+  justify-content: center;
+  color: var(--color-ink-soft);
+  opacity: 0.7;
+  transition: opacity 150ms ease;
+}
+
+.hs-prev:hover {
+  opacity: 1;
+}
+
+@media (max-width: 767px) {
+  .hs-stage {
+    height: 74cqw;
+  }
+
+  .hs-slide {
+    --w: 64cqw;
+    --gap: 4cqw;
+    height: 46cqw;
+  }
+
+  .hs-slide.is-current {
+    height: 72cqw;
+  }
+
+  .hs-next {
+    right: 0.5rem;
+  }
+
+  .hs-prev {
+    left: 0.25rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .photo-row-panel,
-  .photo-row-img {
+  .hs-slide,
+  .hs-slide-img {
     transition: none;
+  }
+
+  .hs-title.is-in,
+  .hs-title.is-out,
+  .hs-body,
+  .pr,
+  .pz-cue-line {
+    animation: none;
+  }
+
+  .hs-title.is-out {
+    opacity: 0;
   }
 }
 

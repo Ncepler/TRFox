@@ -3,66 +3,48 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import type { Project } from "@/data/projects";
-import ProjectGallery from "@/components/ProjectGallery";
+import PhotoRowDialog from "@/components/PhotoRow";
 
 /* ------------------------------------------------------------------
-   The "hotel slider": one project at a time, shown as a row of three
-   of its photos with a title above and a "More info" button below.
-   Copied frame-by-frame from the "Hotel slider" section of the "7
-   portfolio sections" reference video -- its caption calls out two
-   specific details this now matches:
-
-     "The images slightly change in height" -- HEIGHT_VARIANTS below
-     rotates the row's own height per project, so switching projects
-     visibly changes the frame's proportions rather than crossfading
-     photos inside an identical box every time.
-
-     A single circular control sitting INSIDE the image frame (not a
-     pair of big circles floating outside both edges, which read as
-     generic slider chrome rather than this specific design) -- so only
-     one "next" button is rendered, bottom-right over the photos; the
-     previous project is reachable by swipe or the small text arrow
-     beside the counter.
-
-   "More info" opens the same photo-row viewer ProjectGallery already
-   provides, via the same hidden-button trick ProjectFrame uses, so
-   nothing about that viewer has to change.
+   The "hotel slider", rebuilt from the "7 portfolio sections" reference:
+   one photo per project on a continuous track. The current project sits
+   in the middle, taller and at full strength; its neighbours are shorter
+   and faded. Moving to the next project slides the whole track while the
+   incoming photo grows and the outgoing one shrinks, every photo drifting
+   inside its own frame against the direction of travel (parallax). The
+   old title slides out one way as the new one slides in from the other,
+   then the description fades up. "More info" opens the photo row.
    ------------------------------------------------------------------ */
 
 type HotelSliderProps = {
   projects: Project[];
-  /** "dark" is for sitting directly on the hero's near-black stage. */
-  theme?: "light" | "dark";
 };
 
-// Three row heights, rotated by project index so the frame's own
-// proportions change on every transition, not just its contents.
-const HEIGHT_VARIANTS = ["17.5rem", "21.5rem", "15rem"];
+function wrapRel(i: number, index: number, n: number) {
+  let r = (i - index) % n;
+  if (r > n / 2) r -= n;
+  if (r < -n / 2) r += n;
+  return r;
+}
 
-export default function HotelSlider({ projects, theme = "light" }: HotelSliderProps) {
-  const [index, setIndex] = useState(0);
-  const galleryWrapRef = useRef<HTMLDivElement>(null);
+export default function HotelSlider({ projects }: HotelSliderProps) {
+  const [state, setState] = useState({ index: 0, prev: -1, dir: 1 });
+  const [viewerOpen, setViewerOpen] = useState(false);
   const touchStartX = useRef<number | null>(null);
-  const dark = theme === "dark";
+  const n = projects.length;
+  if (n === 0) return null;
 
-  if (projects.length === 0) return null;
-
+  const { index, prev, dir } = state;
   const project = projects[index];
   const photos = project.images ?? [];
-  const tiles =
-    photos.length >= 3
-      ? [photos[0], photos[1], photos[2]]
-      : photos.length > 0
-        ? [photos[0], photos[Math.min(1, photos.length - 1)], photos[photos.length - 1]]
-        : [];
-  const rowHeight = HEIGHT_VARIANTS[index % HEIGHT_VARIANTS.length];
 
   const step = (delta: number) => {
-    setIndex((i) => (i + delta + projects.length) % projects.length);
+    setState((s) => ({ index: (s.index + delta + n) % n, prev: s.index, dir: delta }));
   };
-
-  const openGallery = () => {
-    galleryWrapRef.current?.querySelector<HTMLButtonElement>("button")?.click();
+  const goTo = (i: number) => {
+    if (i === index) return;
+    const rel = wrapRel(i, index, n);
+    setState({ index: i, prev: index, dir: rel > 0 ? 1 : -1 });
   };
 
   const onTouchStart = (e: React.TouchEvent) => {
@@ -75,104 +57,106 @@ export default function HotelSlider({ projects, theme = "light" }: HotelSliderPr
     touchStartX.current = null;
   };
 
-  const softColor = dark ? "rgba(242,239,233,0.7)" : "var(--color-ink-soft)";
-  const inkColor = dark ? "var(--hero-ink)" : "var(--color-ink)";
-  const nextButtonClass = dark
-    ? "border-[rgba(242,239,233,0.4)] bg-black/35 text-[var(--hero-ink)] hover:bg-black/55"
-    : "border-canvas/60 bg-black/25 text-canvas hover:bg-black/40";
-  const infoButtonClass = dark
-    ? "border-[rgba(242,239,233,0.4)] text-[var(--hero-ink)] hover:bg-[rgba(242,239,233,0.1)]"
-    : "border-line text-ink hover:bg-canvas-deep";
-
   return (
-    <div style={{ color: inkColor }}>
-      <div key={project.id} className="hotel-slide mx-auto max-w-2xl px-4 text-center md:px-8">
-        <p
-          className="font-display text-[0.6875rem] font-medium uppercase tracking-[0.14em]"
-          style={{ color: softColor }}
-        >
-          {project.area}
-        </p>
-        <h3 className="mt-2 font-display text-2xl font-medium tracking-[-0.03em] md:text-3xl">
-          {project.address}
-        </h3>
-
-        {tiles.length > 0 && (
-          <div
-            className="relative mt-8 flex items-stretch justify-center gap-3 transition-[height] duration-500 ease-out md:gap-4"
-            style={{ height: rowHeight }}
-            onTouchStart={onTouchStart}
-            onTouchEnd={onTouchEnd}
-          >
-            {tiles.map((img, i) => (
-              <div
-                key={img.url + i}
-                className={`relative h-full overflow-hidden rounded-xl ${
-                  i === 1 ? "w-[48%] md:w-[42%]" : "hidden w-[26%] opacity-80 sm:block md:w-[29%]"
-                }`}
-              >
-                <Image
-                  src={img.url}
-                  alt={img.caption || project.address}
-                  fill
-                  sizes="(min-width: 768px) 32vw, 44vw"
-                  className="object-cover"
-                />
-              </div>
-            ))}
-
-            {projects.length > 1 && (
-              <button
-                type="button"
-                aria-label="Next project"
-                onClick={() => step(1)}
-                className={`tap-target absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-sm transition-transform duration-150 hover:scale-105 active:scale-95 md:bottom-4 md:right-4 ${nextButtonClass}`}
-              >
-                <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
-                  <path d="M1 1l6 6-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            )}
+    <div className="hs text-ink">
+      <div className="hs-titles text-center" style={{ ["--dir" as string]: dir }}>
+        {prev >= 0 && prev !== index && (
+          <div key={`out-${prev}-${index}`} className="hs-title is-out" aria-hidden="true">
+            <TitleText project={projects[prev]} />
           </div>
         )}
-
-        {project.scope && (
-          <p className="mx-auto mt-6 max-w-[46ch] text-base" style={{ color: softColor }}>
-            {project.scope}
-          </p>
-        )}
-
-        <div className="mt-6 flex items-center justify-center gap-4">
-          <button
-            type="button"
-            onClick={openGallery}
-            disabled={photos.length === 0}
-            className={`tap-target inline-flex items-center justify-center rounded-full border px-5 py-2.5 font-display text-sm transition-transform duration-150 hover:scale-105 active:scale-95 disabled:opacity-40 disabled:hover:scale-100 ${infoButtonClass}`}
-          >
-            More info
-          </button>
-
-          {projects.length > 1 && (
-            <button
-              type="button"
-              aria-label="Previous project"
-              onClick={() => step(-1)}
-              className="tap-target font-display text-sm opacity-60 transition-opacity duration-150 hover:opacity-100"
-              style={{ color: inkColor }}
-            >
-              &larr; back
-            </button>
-          )}
+        <div key={`in-${index}`} className={`hs-title ${prev >= 0 ? "is-in" : ""}`}>
+          <TitleText project={project} />
         </div>
       </div>
 
-      {/* sr-only, not `hidden`: `display:none` here would also hide the
-          fixed-position dialog ProjectGallery renders as its child once
-          open -- a display:none ancestor suppresses descendants no matter
-          how they're positioned. sr-only only clips this wrapper itself. */}
-      <div ref={galleryWrapRef} className="sr-only">
-        <ProjectGallery address={project.address} images={photos} />
+      <div className="hs-stage mt-6 md:mt-8" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        {projects.map((p, i) => {
+          const rel = wrapRel(i, index, n);
+          const prevRel = prev >= 0 ? wrapRel(i, prev, n) : rel;
+          const jump = Math.abs(rel - prevRel) > 1;
+          const far = Math.abs(rel) > 1;
+          const img = p.images?.[0];
+          const current = rel === 0;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              tabIndex={far ? -1 : 0}
+              aria-hidden={far}
+              aria-label={current ? `See photos of ${p.address}` : `Show ${p.address}`}
+              onClick={() => (current ? photos.length > 0 && setViewerOpen(true) : goTo(i))}
+              className={`hs-slide ${current ? "is-current" : ""} ${far ? "is-far" : ""} ${jump ? "is-jump" : ""}`}
+              style={{ ["--rel" as string]: rel, cursor: current ? "zoom-in" : "pointer" }}
+            >
+              {img && (
+                <div className="hs-slide-img">
+                  <Image
+                    src={img.url}
+                    alt={img.caption || p.address}
+                    fill
+                    sizes="(min-width: 768px) 40vw, 80vw"
+                    quality={90}
+                    className="object-cover"
+                  />
+                </div>
+              )}
+            </button>
+          );
+        })}
+
+        {n > 1 && (
+          <>
+            <button type="button" aria-label="Previous project" onClick={() => step(-1)} className="hs-prev tap-target">
+              <svg width="9" height="16" viewBox="0 0 8 14" fill="none" aria-hidden="true">
+                <path d="M7 1L1 7l6 6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button type="button" aria-label="Next project" onClick={() => step(1)} className="hs-next tap-target">
+              <svg width="8" height="14" viewBox="0 0 8 14" fill="none" aria-hidden="true">
+                <path d="M1 1l6 6-6 6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </>
+        )}
       </div>
+
+      <div key={`body-${index}`} className="hs-body mx-auto mt-6 max-w-[46ch] px-4 text-center md:mt-8">
+        {project.scope && <p className="text-base text-ink-soft">{project.scope}</p>}
+        <div className="mt-5 flex items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => setViewerOpen(true)}
+            disabled={photos.length === 0}
+            className="tap-target inline-flex items-center justify-center rounded-full border border-line px-5 py-2.5 font-display text-sm text-ink transition-transform duration-150 hover:scale-105 hover:bg-canvas-deep active:scale-95 disabled:opacity-40 disabled:hover:scale-100"
+          >
+            More info
+          </button>
+          <span className="font-display text-xs tabular-nums text-ink-soft">
+            {String(index + 1).padStart(2, "0")} / {String(n).padStart(2, "0")}
+          </span>
+        </div>
+      </div>
+
+      <PhotoRowDialog
+        open={viewerOpen}
+        onClose={() => setViewerOpen(false)}
+        address={project.address}
+        images={photos}
+      />
     </div>
+  );
+}
+
+function TitleText({ project }: { project: Project }) {
+  return (
+    <>
+      {project.area && (
+        <p className="font-display text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-ink-soft">
+          {project.area}
+        </p>
+      )}
+      <h3 className="mt-2 font-display text-2xl font-medium tracking-[-0.03em] md:text-3xl">{project.address}</h3>
+    </>
   );
 }

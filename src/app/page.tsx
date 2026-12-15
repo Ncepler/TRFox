@@ -122,9 +122,11 @@ export default async function Home() {
             </Link>
           </div>
 
-          <div className="mt-12">
+          {/* Full-bleed: the slider's track runs edge to edge, past the
+              text column above it. */}
+          <div className="mx-[calc(50%-50vw)] mt-12 w-screen overflow-x-clip">
             {selectedWork.length > 0 ? (
-              <HotelSlider projects={selectedWork} theme="light" />
+              <HotelSlider projects={selectedWork} />
             ) : null}
           </div>
         </div>
