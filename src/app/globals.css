@@ -69,6 +69,167 @@ body {
   }
 }
 
+/* "Photo row" viewer (src/components/ProjectGallery.tsx): each photo
+   settles in with a slight scale/drift rather than popping in flat. */
+.photo-row-image {
+  animation: photo-row-in 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes photo-row-in {
+  from {
+    opacity: 0;
+    transform: scale(1.035) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-row-image {
+    animation: none;
+  }
+}
+
+/* "Hotel slider" project browser (src/components/HotelSlider.tsx): the
+   whole row settles in on every project change, keyed by project id. */
+.hotel-slide {
+  animation: hotel-slide-in 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes hotel-slide-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hotel-slide {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   Portfolio-zoom hero (src/components/PortfolioZoomHero.tsx)
+
+   Replaces the scroll-scrubbed video hero at the top of the home page.
+   Reuses the scrub hero's dark, off-white hero tokens defined above
+   (--hero-ink, --hero-canvas, --font-hero) rather than new ones, since
+   it's the same "dark stage at the top of a light page" role.
+   ============================================================ */
+
+.zoom-hero {
+  position: relative;
+  background-color: var(--hero-canvas);
+  color: var(--hero-ink);
+  font-family: var(--font-hero);
+  overflow: hidden;
+}
+
+.zoom-hero-stage {
+  position: relative;
+  min-height: 100svh;
+  display: flex;
+  align-items: center;
+}
+
+.zoom-hero-reveal {
+  width: 100%;
+  padding: 7.5rem 1.5rem 4.5rem;
+}
+
+.zoom-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  background-color: var(--hero-canvas);
+  transition: opacity 360ms ease;
+}
+
+.zoom-intro.is-zoom {
+  opacity: 0;
+  transition-delay: 400ms;
+  /* Stays clickable-looking but inert once it's fading: nothing below
+     it should receive a stray click meant to skip the intro. */
+  pointer-events: none;
+}
+
+.zoom-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: min(74vw, 760px);
+  aspect-ratio: 16 / 10;
+  transform-origin: center center;
+  transition: transform 760ms cubic-bezier(0.76, 0, 0.24, 1);
+}
+
+.zoom-intro.is-zoom .zoom-grid {
+  transform: scale(9);
+}
+
+.zoom-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  opacity: 0;
+  animation: zoom-tile-in 420ms ease forwards;
+  animation-delay: calc(var(--i) * 70ms);
+  transition: opacity 240ms ease;
+}
+
+.zoom-intro.is-zoom .zoom-tile:not(.zoom-tile-target) {
+  opacity: 0;
+}
+
+@keyframes zoom-tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zoom-tile {
+    animation: none;
+    opacity: 1;
+  }
+  .zoom-grid,
+  .zoom-intro {
+    transition: none;
+  }
+}
+
+.hero-link-underline {
+  color: var(--hero-ink);
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 239, 233, 0.4);
+  transition: text-decoration-color 150ms ease;
+}
+
+.hero-link-underline:hover {
+  text-decoration-color: var(--hero-ink);
+}
+
 /* ============================================================
    Scroll-scrubbed cinematic hero (src/components/ScrubHero.tsx)
 

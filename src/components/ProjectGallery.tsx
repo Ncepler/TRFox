@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { ProjectImage } from "@/data/projects";
 import { secondaryButtonClass } from "@/lib/buttonStyles";
 
@@ -9,12 +10,17 @@ type ProjectGalleryProps = {
   images: ProjectImage[];
 };
 
+// The "photo row" viewer: one big image at a time, a caption resting over
+// it, and a thumbnail filmstrip pinned to the bottom-right with a running
+// counter -- the layout from the "7 portfolio sections" reference video,
+// in place of the old centered tick-row pagination.
 export default function ProjectGallery({ address, images }: ProjectGalleryProps) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const touchStartX = useRef<number | null>(null);
+  const filmstripRef = useRef<HTMLDivElement>(null);
 
   const photos = images;
 
@@ -70,6 +76,13 @@ export default function ProjectGallery({ address, images }: ProjectGalleryProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const strip = filmstripRef.current;
+    const active = strip?.querySelector<HTMLElement>('[data-active="true"]');
+    active?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  }, [open, index]);
+
   const onTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
   };
@@ -93,8 +106,15 @@ export default function ProjectGallery({ address, images }: ProjectGalleryProps)
         View project
       </button>
 
-      {open && (
-        <div
+      {/* Portaled straight to document.body: this component sometimes sits
+          inside a visually-hidden wrapper (HotelSlider forwards a click to
+          an off-screen "trigger" copy of this component), and rendering the
+          dialog in place there left it with a technically-correct
+          full-viewport fixed rect that nonetheless painted underneath the
+          real page content. Portaling sidesteps that ancestor entirely. */}
+      {open &&
+        createPortal(
+          <div
           ref={dialogRef}
           role="dialog"
           aria-modal="true"
@@ -126,12 +146,23 @@ export default function ProjectGallery({ address, images }: ProjectGalleryProps)
           </button>
 
           <div className="relative flex flex-1 items-center justify-center overflow-hidden">
+            {/* key={index} restarts the slide-in animation on every photo
+                change, the "parallax" settle from the reference video. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
+              key={index}
               src={current.url}
               alt={current.caption || `${address}, photo ${index + 1} of ${photos.length}`}
-              className="max-h-full max-w-full object-contain"
+              className="photo-row-image max-h-full max-w-full object-contain"
             />
+            {current.caption && (
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-20 flex justify-center px-6 text-center font-display text-lg md:bottom-28"
+                style={{ color: "var(--color-canvas)", textShadow: "0 2px 16px rgba(0,0,0,0.6)" }}
+              >
+                {current.caption}
+              </div>
+            )}
             {photos.length > 1 && (
               <>
                 <button
@@ -188,57 +219,46 @@ export default function ProjectGallery({ address, images }: ProjectGalleryProps)
             )}
           </div>
 
-          <div className="px-6 pb-3 text-center font-display text-sm" style={{ color: "var(--color-canvas)" }}>
-            <span>{address}</span>
-            {current.caption ? <span className="opacity-70">. {current.caption}</span> : null}
-          </div>
+          <div
+            className="flex flex-col gap-3 px-6 pb-6 md:flex-row md:items-center md:justify-between"
+            style={{ color: "var(--color-canvas)" }}
+          >
+            <span className="font-display text-sm">{address}</span>
 
-          {photos.length > 1 && (
-            <div className="px-6 pb-8">
-              <svg
-                className="mx-auto block w-full max-w-md"
-                height="12"
-                viewBox={`0 0 ${photos.length * 24} 12`}
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <line
-                  x1="0"
-                  y1="6"
-                  x2={photos.length * 24}
-                  y2="6"
-                  stroke="var(--color-line)"
-                  strokeWidth="1"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-              <div className="mx-auto -mt-3 flex max-w-md">
-                {photos.map((_, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    aria-label={`Go to photo ${i + 1} of ${photos.length}`}
-                    aria-current={i === index}
-                    onClick={() => setIndex(i)}
-                    className="tap-target flex h-10 flex-1 items-center justify-center"
-                  >
-                    <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
-                      <line
-                        x1="1"
-                        y1="7"
-                        x2="7"
-                        y2="1"
-                        stroke={i === index ? "var(--color-accent)" : "var(--color-line)"}
-                        strokeWidth={i === index ? 2 : 1}
-                      />
-                    </svg>
-                  </button>
-                ))}
+            {photos.length > 1 && (
+              <div className="flex items-center gap-3 md:justify-end">
+                <span className="shrink-0 font-display text-xs tabular-nums opacity-70">
+                  {index + 1} &mdash; {photos.length}
+                </span>
+                <div
+                  ref={filmstripRef}
+                  className="flex max-w-[min(60vw,420px)] gap-1.5 overflow-x-auto pb-1"
+                >
+                  {photos.map((photo, i) => (
+                    <button
+                      key={photo.url + i}
+                      type="button"
+                      data-active={i === index}
+                      aria-label={`Go to photo ${i + 1} of ${photos.length}`}
+                      aria-current={i === index}
+                      onClick={() => setIndex(i)}
+                      className="tap-target relative h-10 w-14 shrink-0 overflow-hidden rounded-sm border transition-opacity duration-150"
+                      style={{
+                        borderColor: i === index ? "var(--hero-accent, #C1502C)" : "transparent",
+                        opacity: i === index ? 1 : 0.55,
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photo.url} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 }

@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import ProjectEntry from "@/components/ProjectEntry";
 import BoardPanel from "@/components/BoardPanel";
-import ScrubHero from "@/components/ScrubHero";
+// The scroll-scrubbed Higgsfield video hero -- still fully intact below,
+// just not the one in use. To bring it back: swap this import and the
+// <PortfolioZoomHero /> call below for `import ScrubHero from
+// "@/components/ScrubHero";` and `<ScrubHero />`.
+import PortfolioZoomHero from "@/components/PortfolioZoomHero";
+import HotelSlider from "@/components/HotelSlider";
 import { press } from "@/data/press";
 import { phone, phoneHref, email, emailHref, foundingYear } from "@/data/firm";
 import { secondaryButtonClass } from "@/lib/buttonStyles";
@@ -60,10 +64,9 @@ export default async function Home() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}
       />
-      {/* The scroll-scrubbed cinematic hero opens the page. It carries
-          id="hero", so the nav reads it as the section to stay
-          transparent over. */}
-      <ScrubHero />
+      {/* The portfolio-zoom hero opens the page. It carries id="hero", so
+          the nav reads it as the section to stay transparent over. */}
+      <PortfolioZoomHero projects={projects} />
 
       {/* Step into our work */}
       <section className="border-t border-line">
@@ -119,10 +122,10 @@ export default async function Home() {
             </Link>
           </div>
 
-          <div className="mt-12 grid gap-12 md:grid-cols-2 md:gap-x-12 md:gap-y-16">
-            {selectedWork.map((project) => (
-              <ProjectEntry key={project.id} project={project} />
-            ))}
+          <div className="mt-12">
+            {selectedWork.length > 0 ? (
+              <HotelSlider projects={selectedWork} theme="light" />
+            ) : null}
           </div>
         </div>
       </section>
