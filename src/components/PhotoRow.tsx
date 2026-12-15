@@ -100,7 +100,15 @@ function Viewer({
   // Each photo's real pixel size, read once it loads. The optimizer never
   // upscales, so for the full-screen request this is the uploaded size.
   const natural = useRef<({ w: number; h: number } | null)[]>([]);
+  // Some uploads have a white mat baked into the file; it's trimmed off.
+  const [crops, setCrops] = useState<Record<number, Crop>>({});
   const n = images.length;
+
+  // Keeps the previous photo's backdrop mounted so it can fade out.
+  const lastExpanded = useRef<number | null>(null);
+  useEffect(() => {
+    if (expanded !== null) lastExpanded.current = expanded;
+  }, [expanded]);
 
   useEffect(() => {
     expandedRef.current = expanded;
@@ -155,12 +163,23 @@ function Viewer({
             // past its real size; otherwise show the whole photo, fitted
             // and centred, which keeps small uploads from going soft.
             const nat = natural.current[i];
-            if (nat && Math.max(W / nat.w, H / nat.h) > 1.35) {
-              const sc = Math.min(Math.min(W / nat.w, H / nat.h) * 0.92, 1.6);
+            // Also fit when full-bleed would crop away a big part of the
+            // photo (a landscape shot on a portrait phone, say).
+            const coverSc = nat ? Math.max(W / nat.w, H / nat.h) : 0;
+            const containSc = nat ? Math.min(W / nat.w, H / nat.h) : 0;
+            if (nat && (coverSc > 1.35 || coverSc / containSc > 1.4)) {
+              // Fit between the top chrome and the thumbnail strip, as
+              // big as the photo can go before it turns to mush. The
+              // blurred copy of it behind (.pr-backdrop) fills the rest.
+              const top = L.mobile ? 72 : 84;
+              const bottom = L.mobile ? 70 : 92;
+              const availW = W - (L.mobile ? 24 : W * 0.1);
+              const availH = H - top - bottom;
+              const sc = Math.min(availW / nat.w, availH / nat.h, 2.4);
               const w = nat.w * sc;
               const h = nat.h * sc;
               const x = (W - w) / 2;
-              const y = (H - h) / 2;
+              const y = top + (availH - h) / 2;
               return { x, y, w, h, iw: w, ih: h, ix: 0, iy: 0, dim: 0 };
             }
             return { x: 0, y: 0, w: W, h: H, iw: W, ih: H, ix: 0, iy: 0, dim: 0 };
@@ -399,6 +418,19 @@ function Viewer({
       tabIndex={-1}
       className={`pr ${closing ? "is-closing" : ""}`}
     >
+      {/* Ambient backdrop: the open photo, heavily blurred and dimmed,
+          filling the screen behind it. A small photo then sits in its own
+          light instead of floating in a black void. Tiny source size on
+          purpose -- it's blurred anyway. */}
+      <div className={`pr-backdrop ${expanded !== null ? "is-shown" : ""}`} aria-hidden="true">
+        {images.map((img, i) =>
+          i === expanded || i === lastExpanded.current ? (
+            <div key={img.url + i} className="pr-backdrop-img" style={{ opacity: i === expanded ? 1 : 0 }}>
+              <Image src={img.url} alt="" fill sizes="96px" className="object-cover" />
+            </div>
+          ) : null
+        )}
+      </div>
       {images.map((img, i) => (
         <button
           key={img.url + i}
@@ -426,20 +458,27 @@ function Viewer({
             }}
             className="pr-img"
           >
-            <Image
-              src={img.url}
-              alt={img.caption || `${address}, photo ${i + 1}`}
-              fill
-              quality={90}
-              sizes="100vw"
-              draggable={false}
-              onLoad={(e) => {
-                const el = e.currentTarget;
-                natural.current[i] = { w: el.naturalWidth, h: el.naturalHeight };
-              }}
-              priority={i < 3}
-              className="object-cover"
-            />
+            <div className="absolute" style={cropStyle(crops[i])}>
+              <Image
+                src={img.url}
+                alt={img.caption || `${address}, photo ${i + 1}`}
+                fill
+                quality={90}
+                sizes="100vw"
+                draggable={false}
+                onLoad={(e) => {
+                  const el = e.currentTarget;
+                  const crop = detectMat(el);
+                  natural.current[i] = {
+                    w: el.naturalWidth * (1 - (crop ? crop.l + crop.r : 0)),
+                    h: el.naturalHeight * (1 - (crop ? crop.t + crop.b : 0)),
+                  };
+                  if (crop) setCrops((c) => ({ ...c, [i]: crop }));
+                }}
+                priority={i < 3}
+                className="object-cover"
+              />
+            </div>
           </div>
           <div
             ref={(el) => {
@@ -478,4 +517,78 @@ function Viewer({
       )}
     </div>
   );
+}
+
+type Crop = { l: number; t: number; r: number; b: number };
+
+// Positions the photo inside its box so a trimmed mat falls outside it.
+function cropStyle(c?: Crop): React.CSSProperties {
+  if (!c) return { inset: 0 };
+  const w = 1 - c.l - c.r;
+  const h = 1 - c.t - c.b;
+  return {
+    left: `${(-c.l / w) * 100}%`,
+    top: `${(-c.t / h) * 100}%`,
+    width: `${100 / w}%`,
+    height: `${100 / h}%`,
+  };
+}
+
+// Finds a near-white border baked into the photo (an old print-style mat)
+// by walking in from each edge along several lines. Returns the border on
+// each side as a fraction of the image, or null when there isn't a clear
+// one on all four sides.
+function detectMat(img: HTMLImageElement): Crop | null {
+  try {
+    const W = img.naturalWidth;
+    const H = img.naturalHeight;
+    if (!W || !H) return null;
+    const scale = Math.min(1, 900 / Math.max(W, H));
+    const cw = Math.round(W * scale);
+    const ch = Math.round(H * scale);
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, cw, ch);
+    const d = ctx.getImageData(0, 0, cw, ch).data;
+    const light = (x: number, y: number) => {
+      const k = (y * cw + x) * 4;
+      return d[k] > 228 && d[k + 1] > 228 && d[k + 2] > 228;
+    };
+    const max = 0.08;
+    const lines = [0.2, 0.35, 0.5, 0.65, 0.8];
+    const run = (len: number, at: (n: number) => boolean) => {
+      let n = 0;
+      while (n < len && at(n)) n++;
+      return n;
+    };
+    const side = (horizontal: boolean, fromEnd: boolean) => {
+      const len = Math.floor((horizontal ? cw : ch) * max) + 1;
+      let best = Infinity;
+      for (const f of lines) {
+        const r = run(len, (n) => {
+          if (horizontal) {
+            const y = Math.round(ch * f);
+            return light(fromEnd ? cw - 1 - n : n, y);
+          }
+          const x = Math.round(cw * f);
+          return light(x, fromEnd ? ch - 1 - n : n);
+        });
+        best = Math.min(best, r);
+      }
+      return best >= len ? -1 : best; // -1: light all the way in, not a mat
+    };
+    const l = side(true, false);
+    const r = side(true, true);
+    const t = side(false, false);
+    const b = side(false, true);
+    if ([l, r, t, b].some((v) => v < 2)) return null;
+    // A couple of extra px past the mat catches its anti-aliased edge.
+    const pad = 2;
+    return { l: (l + pad) / cw, r: (r + pad) / cw, t: (t + pad) / ch, b: (b + pad) / ch };
+  } catch {
+    return null;
+  }
 }

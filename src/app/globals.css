@@ -333,6 +333,28 @@ body {
   }
 }
 
+.pr-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 600ms ease;
+}
+
+.pr-backdrop.is-shown {
+  opacity: 1;
+  transition-delay: 150ms;
+}
+
+.pr-backdrop-img {
+  position: absolute;
+  inset: -12%;
+  filter: blur(48px) saturate(1.15) brightness(0.42);
+  transition: opacity 600ms ease;
+}
+
 .pr-card {
   position: absolute;
   left: 0;
