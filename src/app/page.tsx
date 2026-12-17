@@ -50,27 +50,32 @@ const selectedIds = [
   "67th-street",
 ];
 
+// The hero always dives into this project.
+const HERO_PROJECT_ID = "lincoln-square";
+
 // The hero dives into one photo until it fills the screen, so that photo
 // has to be the one that survives being shown that big. Most uploads are
 // only ~1200px wide; a small portrait shot stretched across a landscape
-// screen is what made the hero look blurry. Score every photo by how much
-// of a 1440x900 screen it can cover at its own resolution, and lead the
-// hero with the best one (and its project).
+// screen is what made the hero look blurry. Score each photo by how much
+// of a 1440x900 screen it can cover at its own resolution and lead with
+// the best one -- chosen from HERO_PROJECT_ID's photos, or from every
+// project's if that one has no photos.
 async function orderForHero(projects: Project[]): Promise<Project[]> {
-  const candidates = projects.flatMap((p) => (p.images ?? []).map((img) => ({ p, img })));
+  const featured = projects.find((p) => p.id === HERO_PROJECT_ID && (p.images?.length ?? 0) > 0);
+  const pool = featured ? [featured] : projects;
+  const candidates = pool.flatMap((p) => (p.images ?? []).map((img) => ({ p, img })));
   if (candidates.length === 0) return projects;
   const sizes = await Promise.all(candidates.map((c) => probeImageSize(c.img.url)));
-  let best = -1;
-  let bestScore = 0;
+  // Unreadable sizes score 0, so the project's own first photo wins ties.
+  let best = 0;
+  let bestScore = -1;
   sizes.forEach((s, i) => {
-    if (!s) return;
-    const score = Math.min(s.width / 1440, s.height / 900);
+    const score = s ? Math.min(s.width / 1440, s.height / 900) : 0;
     if (score > bestScore) {
       bestScore = score;
       best = i;
     }
   });
-  if (best < 0) return projects;
   const { p, img } = candidates[best];
   const lead: Project = { ...p, images: [img, ...(p.images ?? []).filter((x) => x !== img)] };
   return [lead, ...projects.filter((x) => x !== p)];

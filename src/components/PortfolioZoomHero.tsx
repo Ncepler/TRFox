@@ -248,6 +248,7 @@ export default function PortfolioZoomHero({ projects }: Props) {
   const loadbarRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef<HTMLDivElement>(null);
   const cueRef = useRef<HTMLDivElement>(null);
+  const cueLabelRef = useRef<HTMLSpanElement>(null);
   const landedRef = useRef(false);
 
   useEffect(() => {
@@ -284,6 +285,9 @@ export default function PortfolioZoomHero({ projects }: Props) {
     let myS = 0;
     let dirty = true;
     let lastSig = "";
+    let lastP = 0;
+    let lastMove = 0;
+    let cueOp = 0;
 
     const onResize = () => {
       geo = measure(variant, defs, stage.clientWidth, stage.clientHeight);
@@ -384,12 +388,6 @@ export default function PortfolioZoomHero({ projects }: Props) {
         counterRef.current.textContent = `${Math.round(easeOutCubic(c) * 100)}%`;
         counterRef.current.style.opacity = (1 - smooth(ENTRANCE_MS * 0.95, ENTRANCE_MS * 1.25, elapsed)).toFixed(3);
       }
-      if (cueRef.current) {
-        cueRef.current.style.opacity = (
-          smooth(ENTRANCE_MS * 1.1, ENTRANCE_MS * 1.6, elapsed) *
-          (1 - smooth(0.01, 0.07, pS))
-        ).toFixed(3);
-      }
       if (loadbarRef.current) {
         loadbarRef.current.style.transform = `scaleX(${smooth(0.8, 0.97, e).toFixed(4)})`;
         loadbarRef.current.style.opacity = (1 - smooth(0.975, 1, e)).toFixed(3);
@@ -416,6 +414,27 @@ export default function PortfolioZoomHero({ projects }: Props) {
       if (Math.abs(p - pS) < 0.0001) pS = p;
       mxS += (mx - mxS) * (1 - Math.exp(-dt * 3.5));
       myS += (my - myS) * (1 - Math.exp(-dt * 3.5));
+
+      // "Scroll" cue. Anyone who didn't build this has no reason to know
+      // the page scrolls into the grid, so it says so: it comes up while
+      // the grid is still flying in, hides while they're scrolling, and
+      // comes back as "Keep scrolling" if they stop before the dive has
+      // landed. Run here rather than in render() so it can reappear while
+      // the page is otherwise idle.
+      if (Math.abs(p - lastP) > 0.0004) lastMove = now;
+      lastP = p;
+      const eNow = clamp((pS - 0.1) / 0.66);
+      const idle = now - lastMove > 1300;
+      const wantCue = now - start > ENTRANCE_MS * 0.75 && eNow < 0.94 && (pS < 0.015 || idle);
+      cueOp += ((wantCue ? 1 : 0) - cueOp) * (1 - Math.exp(-dt * (wantCue ? 3 : 9)));
+      if (cueRef.current) {
+        cueRef.current.style.opacity = cueOp.toFixed(3);
+        cueRef.current.style.visibility = cueOp < 0.01 ? "hidden" : "visible";
+      }
+      const label = pS < 0.015 ? "Scroll" : "Keep scrolling";
+      if (cueLabelRef.current && cueLabelRef.current.textContent !== label) {
+        cueLabelRef.current.textContent = label;
+      }
 
       const entering = now - start < ENTRANCE_MS * 1.7 + 600;
       const sig = `${pS.toFixed(5)}|${mxS.toFixed(4)}|${myS.toFixed(4)}`;
@@ -591,8 +610,10 @@ export default function PortfolioZoomHero({ projects }: Props) {
           0%
         </div>
         <div ref={loadbarRef} className="pz-loadbar" aria-hidden="true" />
-        <div ref={cueRef} className="pz-cue" aria-hidden="true" style={{ opacity: 0 }}>
-          <span>Scroll</span>
+        <div ref={cueRef} className="pz-cue" aria-hidden="true" style={{ opacity: 0, visibility: "hidden" }}>
+          <span ref={cueLabelRef} className="pz-cue-label">
+            Scroll
+          </span>
           <span className="pz-cue-line" />
         </div>
 
