@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import type { Project, ProjectImage } from "@/data/projects";
 import PhotoRowDialog from "@/components/PhotoRow";
 
@@ -233,6 +233,13 @@ export default function PortfolioZoomHero({ projects }: Props) {
   const [everLanded, setEverLanded] = useState(false);
   const [active, setActive] = useState(0);
   const [viewerOpen, setViewerOpen] = useState(false);
+  // Natural size of each landing photo as served (the optimizer never
+  // upscales, so this is the most detail we have) and the viewport size,
+  // for deciding which photos can fill the screen without going soft.
+  const [nat, setNat] = useState<Record<number, { w: number; h: number }>>({});
+  const [vp, setVp] = useState({ w: 1440, h: 900 });
+  const activeRef = useRef(0);
+  activeRef.current = active;
 
   const defs = useMemo(
     () => (featured ? buildTiles(variant, featured, pool) : []),
@@ -259,9 +266,13 @@ export default function PortfolioZoomHero({ projects }: Props) {
       setReduced(rm.matches);
     };
     sync();
+    const onVp = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    onVp();
+    window.addEventListener("resize", onVp);
     mq.addEventListener("change", sync);
     rm.addEventListener("change", sync);
     return () => {
+      window.removeEventListener("resize", onVp);
       mq.removeEventListener("change", sync);
       rm.removeEventListener("change", sync);
     };
@@ -401,6 +412,9 @@ export default function PortfolioZoomHero({ projects }: Props) {
         setLanded(nowLanded);
         if (nowLanded) setEverLanded(true);
       }
+      // Scrolled back up into the dive: the tile flies out on the photo
+      // the dive started from, never a fitted thumbnail pick.
+      if (e < 0.85 && activeRef.current !== 0) setActive(0);
     };
 
     const tick = (now: number) => {
@@ -425,13 +439,16 @@ export default function PortfolioZoomHero({ projects }: Props) {
       lastP = p;
       const eNow = clamp((pS - 0.1) / 0.66);
       const idle = now - lastMove > 1300;
-      const wantCue = now - start > ENTRANCE_MS * 0.75 && eNow < 0.94 && (pS < 0.015 || idle);
+      // Also shown once landed (until the page starts moving on), so it's
+      // clear there's more below the hero.
+      const wantCue = now - start > ENTRANCE_MS * 0.75 && pS < 0.985 && (pS < 0.015 || idle);
       cueOp += ((wantCue ? 1 : 0) - cueOp) * (1 - Math.exp(-dt * (wantCue ? 3 : 9)));
       if (cueRef.current) {
         cueRef.current.style.opacity = cueOp.toFixed(3);
         cueRef.current.style.visibility = cueOp < 0.01 ? "hidden" : "visible";
       }
-      const label = pS < 0.015 ? "Scroll" : "Keep scrolling";
+      const label = pS < 0.015 || eNow >= 0.94 ? "Scroll" : "Keep scrolling";
+      if (cueRef.current) cueRef.current.classList.toggle("is-landed", eNow >= 0.94);
       if (cueLabelRef.current && cueLabelRef.current.textContent !== label) {
         cueLabelRef.current.textContent = label;
       }
@@ -525,15 +542,59 @@ export default function PortfolioZoomHero({ projects }: Props) {
     />
   );
 
+  // Photo 0 is the one the dive lands on and is picked for its size, so it
+  // always fills. Any other photo fills only if that wouldn't stretch it
+  // past what it holds up at; otherwise it's shown whole, at most 2.4x its
+  // served size, over a heavily blurred copy of itself (same rule as the
+  // photo viewer).
+  const landingPhoto = (p: ProjectImage, pi: number) => {
+    const n = nat[pi];
+    let fit = false;
+    if (pi !== 0 && n) {
+      const cover = Math.max(vp.w / n.w, vp.h / n.h);
+      const contain = Math.min(vp.w / n.w, vp.h / n.h);
+      fit = cover > 1.35 || cover / contain > 1.4;
+    }
+    const onLoad = (ev: SyntheticEvent<HTMLImageElement>) => {
+      const img = ev.currentTarget;
+      if (!img.naturalWidth) return;
+      setNat((prev) =>
+        prev[pi]?.w === img.naturalWidth && prev[pi]?.h === img.naturalHeight
+          ? prev
+          : { ...prev, [pi]: { w: img.naturalWidth, h: img.naturalHeight } }
+      );
+    };
+    return (
+      <div key={p.url + pi} className={`pz-fadeimg ${pi === active ? "" : "is-off"}`} style={{ opacity: pi === active ? 1 : 0 }}>
+        {fit && (
+          <div className="pz-ambient" aria-hidden="true">
+            <Image src={p.url} alt="" fill sizes="96px" className="object-cover" />
+          </div>
+        )}
+        <div
+          className={fit ? "pz-fit" : "pz-full"}
+          style={fit && n ? { maxWidth: n.w * 2.4, maxHeight: n.h * 2.4 } : undefined}
+        >
+          <Image
+            src={p.url}
+            alt={p.caption || featured.address}
+            fill
+            priority={pi === 0}
+            quality={90}
+            sizes="100vw"
+            className={fit ? "object-contain" : "object-cover"}
+            onLoad={onLoad}
+          />
+        </div>
+      </div>
+    );
+  };
+
   if (reduced) {
     return (
       <div id="hero" data-cinematic="true" className="pz -mt-20">
         <div className="relative h-[100svh] overflow-hidden">
-          {photos.map((p, i) => (
-            <div key={p.url + i} className={`pz-fadeimg ${i === active ? "" : "is-off"}`} style={{ opacity: i === active ? 1 : 0 }}>
-              <Image src={p.url} alt={p.caption || featured.address} fill priority={i === 0} quality={90} sizes="100vw" className="object-cover" />
-            </div>
-          ))}
+          {photos.map((p, i) => landingPhoto(p, i))}
           <div className="pz-landing is-live" style={{ opacity: 1 }}>
             {landing}
           </div>
@@ -571,19 +632,7 @@ export default function PortfolioZoomHero({ projects }: Props) {
               >
                 {d.isTarget ? (
                   photos.map((p, pi) =>
-                    pi === 0 || pi === active || everLanded ? (
-                      <div key={p.url + pi} className={`pz-fadeimg ${pi === active ? "" : "is-off"}`} style={{ opacity: pi === active ? 1 : 0 }}>
-                        <Image
-                          src={p.url}
-                          alt={p.caption || featured.address}
-                          fill
-                          priority={pi === 0}
-                          quality={90}
-                          sizes="100vw"
-                          className="object-cover"
-                        />
-                      </div>
-                    ) : null
+                    pi === 0 || pi === active || everLanded ? landingPhoto(p, pi) : null
                   )
                 ) : (
                   <Image

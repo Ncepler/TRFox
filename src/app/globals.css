@@ -138,6 +138,31 @@ body {
   transform: scale(1.04);
 }
 
+.pz-full {
+  position: absolute;
+  inset: 0;
+}
+
+/* Photos too small to fill the screen: shown whole between the nav and the
+   thumbnails, over a heavily blurred copy of themselves. */
+.pz-ambient {
+  position: absolute;
+  inset: -12%;
+  filter: blur(48px) saturate(1.15) brightness(0.45);
+}
+
+.pz-fit {
+  position: absolute;
+  inset: 88px 5vw 104px;
+  margin: auto;
+}
+
+@media (max-width: 767px) {
+  .pz-fit {
+    inset: 80px 12px 96px;
+  }
+}
+
 .pz-counter {
   position: absolute;
   left: 50%;
@@ -174,7 +199,15 @@ body {
   align-items: center;
   gap: 0.5rem;
   pointer-events: none;
-  z-index: 200;
+  z-index: 230;
+}
+
+/* On a phone the thumbnails sit bottom-centre once landed: lift the cue
+   above them. */
+@media (max-width: 767px) {
+  .pz-cue.is-landed {
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* Small, but on a dark frosted pill so it reads over any photo. */
