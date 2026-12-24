@@ -45,8 +45,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${schibstedGrotesk.variable} ${newsreader.variable} ${archivo.variable} font-body antialiased`}>
+    // On <html>, not <body>: globals.css reads these variables at :root.
+    <html
+      lang="en"
+      className={`${schibstedGrotesk.variable} ${newsreader.variable} ${archivo.variable}`}
+    >
+      <body className="font-body antialiased">
         <BackgroundTexture />
         <Nav />
         {/* What the menu covers. The menu itself must stay outside it. */}
