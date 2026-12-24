@@ -2,14 +2,19 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { serifDrawer } from "@/components/menu/serif-drawer.js";
+import { phone, phoneHref, email, emailHref } from "@/data/firm";
 
 const links = [
+  { href: "/", label: "Home" },
   { href: "/projects", label: "Projects" },
   { href: "/about", label: "About" },
   { href: "/contact", label: "Contact" },
 ];
+
+type Menu = { el: HTMLElement; destroy: () => void };
 
 // Runs before paint so the header never shows a frame in the wrong state.
 // React warns if useLayoutEffect is called during SSR, so fall back to
@@ -19,7 +24,10 @@ const useIsomorphicLayoutEffect =
 
 export default function Nav() {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<Menu | null>(null);
   // Only the home page has a hero to sit over, and it's always at the very
   // top of that page, so we know the correct state before the
   // IntersectionObserver below ever runs. Seeding it here (rather than
@@ -80,93 +88,83 @@ export default function Nav() {
     return () => observer.disconnect();
   }, [pathname]);
 
+  // The drawer builds its own button and panel inside mountRef. Built once:
+  // Nav never remounts, and rebuilding on navigation would cut off the
+  // closing animation.
+  useEffect(() => {
+    const menu = serifDrawer({
+      page: document.getElementById("site"),
+      mount: mountRef.current,
+      links,
+      small: [
+        { label: phone, href: phoneHref },
+        { label: email, href: emailHref },
+      ],
+      legal: [{ label: "Privacy", href: "/privacy" }],
+      onToggle: (next: boolean) => {
+        setOpen(next);
+        if (next) links.forEach((link) => router.prefetch(link.href));
+      },
+      onNavigate: (href: string, event: MouseEvent) => {
+        // Phone and email links keep their default behaviour.
+        if (!href.startsWith("/")) return;
+        event.preventDefault();
+        router.push(href);
+      },
+    }) as Menu;
+    menuRef.current = menu;
+    return () => {
+      menu.destroy();
+      menuRef.current = null;
+    };
+  }, [router]);
+
+  useEffect(() => {
+    menuRef.current?.el.querySelectorAll("a").forEach((a) => {
+      if (a.getAttribute("href") === pathname) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+  }, [pathname]);
+
+  const light = overHero && cinematicHero;
+
   return (
-    <header
-      className={`fixed inset-x-0 top-0 z-50 h-20 transition-colors duration-200 ${
-        overHero
-          ? "border-b border-transparent bg-transparent"
-          : "border-b border-line bg-canvas"
-      } ${overHero && cinematicHero ? "nav-cinematic" : ""}`}
-    >
-      {/* Pinned to the header's true left edge, independent of the centered
-          max-w-5xl container below, so its position doesn't drift with the
-          container's own auto-centering margin at in-between viewport widths.
-          On mobile, hidden while over the hero: at that width it sits right
-          on top of the hero headline, so it waits until the nav goes solid. */}
-      <Link
-        href="/"
-        className={`tap-target absolute left-3 top-1/2 -translate-y-1/2 ${
-          overHero ? "hidden md:block" : "block"
-        }`}
+    <>
+      <a
+        href="#main"
+        inert={open}
+        className="fixed left-2 top-2 -translate-y-20 focus:translate-y-0 z-[70] bg-canvas px-4 py-2 font-display text-sm transition-transform"
       >
-        <Image
-          src={overHero && cinematicHero ? "/text-logo-white.png" : "/text-logo.png"}
-          alt="T.R. Fox Contracting"
-          width={140}
-          height={32}
-          priority
-        />
-      </Link>
+        Skip to content
+      </a>
 
-      <div className="mx-auto flex h-full max-w-5xl items-center justify-end px-6 md:px-10">
-        <nav aria-label="Primary" className="hidden md:block">
-          <ul className="flex gap-8 font-display text-sm">
-            {links.map((link) => {
-              const active = pathname === link.href;
-              return (
-                <li key={link.href}>
-                  <Link
-                    href={link.href}
-                    className="tap-target"
-                    style={active ? { color: "var(--color-accent)" } : undefined}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    {link.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+      <div ref={mountRef} data-menu-tone={light ? "light" : "dark"} />
 
-        <button
-          type="button"
-          className="tap-target font-display text-sm md:hidden"
-          style={overHero ? { filter: "drop-shadow(0 1px 3px var(--color-ink))" } : undefined}
-          aria-expanded={open}
-          aria-controls="mobile-nav"
-          onClick={() => setOpen((v) => !v)}
+      <header
+        inert={open}
+        className={`fixed inset-x-0 top-0 z-50 h-20 transition-colors duration-200 ${
+          overHero
+            ? "border-b border-transparent bg-transparent"
+            : "border-b border-line bg-canvas"
+        } ${light ? "nav-cinematic" : ""}`}
+      >
+        {/* On mobile, hidden while over the hero: at that width it sits on
+            top of the photos, so it waits until the header goes solid. */}
+        <Link
+          href="/"
+          className={`tap-target absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${
+            overHero ? "hidden md:block" : "block"
+          }`}
         >
-          {open ? "Close" : "Menu"}
-        </button>
-      </div>
-
-      {open && (
-        <nav
-          id="mobile-nav"
-          aria-label="Primary"
-          className="absolute inset-x-0 top-full border-b border-line bg-canvas md:hidden"
-        >
-          <ul className="flex flex-col gap-1 px-6 pb-5 font-display text-sm">
-            {links.map((link) => {
-              const active = pathname === link.href;
-              return (
-                <li key={link.href}>
-                  <Link
-                    href={link.href}
-                    className="tap-target block py-2"
-                    style={active ? { color: "var(--color-accent)" } : undefined}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setOpen(false)}
-                  >
-                    {link.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      )}
-    </header>
+          <Image
+            src={light ? "/text-logo-white.png" : "/text-logo.png"}
+            alt="T.R. Fox Contracting"
+            width={140}
+            height={32}
+            priority
+          />
+        </Link>
+      </header>
+    </>
   );
 }

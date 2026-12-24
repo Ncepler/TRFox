@@ -131,9 +131,12 @@ which point it reverts to State 1.
 
 The transition between states is a 200ms opacity and background-color tween, not a snap.
 
-On mobile, State 1's transparent nav still needs a mobile disclosure toggle that's readable
-against a bright image; give the toggle icon a subtle `--ink`-colored drop shadow so it doesn't
-disappear on a light patch of the photo, rather than adding a scrim behind the whole nav.
+**The menu is the serif side drawer, at every width.** A round button top left, the logo
+centered. The sheet grows out of the button while the page darkens and blurs behind it. Links are
+in Newsreader 300; phone, email and Privacy sit at the bottom. Hovering one link fades the rest.
+Code: `src/components/menu/` (from the menu-navigations library) and `src/components/Nav.tsx`.
+Over the dark hero the button and logo are off-white with a drop shadow. The page content must stay
+inside `#site` in the layout, and the menu outside it.
 
 ---
 

@@ -5,6 +5,7 @@ import Footer from "@/components/Footer";
 import BackgroundTexture from "@/components/BackgroundTexture";
 import { CANVAS_HEX } from "@/lib/theme";
 import "./globals.css";
+import "@/components/menu/menu.css";
 
 const schibstedGrotesk = Schibsted_Grotesk({
   variable: "--font-schibsted-grotesk",
@@ -47,17 +48,14 @@ export default function RootLayout({
     <html lang="en">
       <body className={`${schibstedGrotesk.variable} ${newsreader.variable} ${archivo.variable} font-body antialiased`}>
         <BackgroundTexture />
-        <a
-          href="#main"
-          className="fixed left-2 top-2 -translate-y-20 focus:translate-y-0 z-[60] bg-canvas px-4 py-2 font-display text-sm transition-transform"
-        >
-          Skip to content
-        </a>
         <Nav />
-        <main id="main" tabIndex={-1} className="pt-20">
-          {children}
-        </main>
-        <Footer />
+        {/* What the menu covers. The menu itself must stay outside it. */}
+        <div id="site">
+          <main id="main" tabIndex={-1} className="pt-20">
+            {children}
+          </main>
+          <Footer />
+        </div>
       </body>
     </html>
   );
